@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x Staking</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="vendor/lightweight-charts.standalone.production.js?v=ca745722"></script>
+<script src="pricechart.js?v=e920b4a8"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="app.js?v=dd6e34b1"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab active" aria-current="page">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <h1 id="pageTitle">Staking</h1>
+  <div class="subtitle">Deposit both tokens and receive one transferable share token. There are no NFT positions.</div>
+
+  <div class="panel">
+    <h2>Pool</h2>
+    <div class="btnrow" id="poolTabs"></div>
+    <div class="small-note" id="poolNote"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Returns</h2>
+    <div class="row"><span class="label">Staked in this pool</span><span class="value" id="rTvl">-</span></div>
+    <div class="row"><span class="label">Reward APR now</span><span class="value" id="rApr">-</span></div>
+    <div class="small-note" id="rStreams"></div>
+    <div id="rHist" style="height:170px;margin-top:10px" hidden></div>
+    <div class="small-note" id="rHistNote"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Price</h2>
+    <div id="priceChart"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Wallet</h2>
+    <div id="walletDisconnected"><button class="primary" id="connectBtn">Connect Wallet</button></div>
+    <div id="walletConnected" class="hidden">
+      <div class="row"><span class="label">Address</span><span class="value" id="walletAddress">-</span></div>
+      <div class="row"><span class="label">Network</span><span class="value" id="networkStatus">-</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Your stake</h2>
+    <div class="row"><span class="label">Pool price</span><span class="value" id="poolPrice">-</span></div>
+    <div class="row"><span class="label">Your share of the vault</span><span class="value" id="myShare">-</span></div>
+    <div class="row"><span class="label" id="lblMyA">-</span><span class="value" id="myA">-</span></div>
+    <div class="row"><span class="label" id="lblMyB">-</span><span class="value" id="myB">-</span></div>
+    <div class="row"><span class="label">Voting weight, last 7 full days</span><span class="value" id="myVote">-</span></div>
+    <div class="status" id="dayNote"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Deposit</h2>
+    <div class="field">
+      <label><span id="lblA">-</span> <span class="maxlink" id="maxA">MAX</span></label>
+      <input type="text" id="aInput" placeholder="0.0" inputmode="decimal">
+      <div class="small-note">Balance: <span id="balA">-</span></div>
+    </div>
+    <div class="field">
+      <label><span id="lblB">-</span> <span class="maxlink" id="maxB">MAX</span></label>
+      <input type="text" id="bInput" placeholder="0.0" inputmode="decimal">
+      <div class="small-note">Balance: <span id="balB">-</span></div>
+      <div class="small-note hidden" id="payWithRow">Pay with:
+        <label class="check" style="display:inline-flex;margin:0 8px 0 4px"><input type="radio" name="payWith" value="weth" checked> WETH</label>
+        <label class="check" style="display:inline-flex;margin:0"><input type="radio" name="payWith" value="eth"> ETH</label>
+        <span id="payWithNote"></span>
+      </div>
+    </div>
+    <div class="small-note" id="depositNote"></div>
+    <div class="field" style="margin-top:12px">
+      <label>Slippage tolerance (%)</label>
+      <input type="text" id="slippageInput" value="1">
+    </div>
+    <button class="primary" id="depositBtn" disabled>Connect wallet to deposit</button>
+    <div class="status" id="depositStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Withdraw</h2>
+    <div class="small-note" id="exitFeeNote">Every withdrawal pays an exit fee, which stays in the vault as rewards for holders.</div>
+    <div class="field" style="margin-top:12px">
+      <label>Percent of your stake <span class="maxlink" data-pct="100">100%</span><span class="maxlink" data-pct="50">50%</span><span class="maxlink" data-pct="25">25%</span></label>
+      <input type="text" id="withdrawPct" placeholder="0" inputmode="decimal">
+    </div>
+    <div class="row"><span class="label">You receive</span><span class="value" id="withdrawPreview">-</span></div>
+    <div class="row"><span class="label">Exit fee</span><span class="value" id="withdrawFee">-</span></div>
+    <button class="primary" id="withdrawBtn" disabled>Withdraw</button>
+    <button class="secondary" id="exitBtn" disabled>Withdraw everything and claim rewards</button>
+    <div class="small-note">If a reward token fails to pay, it is skipped and stays owed. Old rewards from expired tokens stay claimable below, even after withdrawing.</div>
+    <div class="status" id="withdrawStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Rewards</h2>
+    <div id="rewardList"><div class="small-note">Connect your wallet to see rewards.</div></div>
+    <label class="check"><input type="checkbox" id="showUnverified"> Show unverified tokens. Anyone can list a token by paying a fee, and a listed token may be worthless or fake.</label>
+    <button class="primary" id="claimBtn" disabled>Claim all active rewards</button>
+    <div class="status" id="rewardStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Send shares</h2>
+    <div class="small-note">Your stake moves with your shares. You keep the rewards earned so far, and the receiver earns from then on.</div>
+    <div class="field" style="margin-top:12px">
+      <label>To address</label>
+      <input type="text" id="sendTo" placeholder="0x...">
+      <label>Percent of your stake</label>
+      <input type="text" id="sendPct" placeholder="0" inputmode="decimal">
+    </div>
+    <button class="secondary" id="sendBtn" disabled>Send shares</button>
+    <div class="status" id="sendStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>List a reward token</h2>
+    <div class="small-note">Anyone can pay USDC to add a token for a limited time, then send that token to the vault. The fee becomes USDC rewards for holders. Tokens already in the vault are not refunded. Listings last 5 to 12 months. A new listing can be made 3 days after the last one. Renewing a listed token costs 2/3 of the full price and opens 60 days before its listing ends, until 30 days after it ends or until someone archives it.</div>
+    <div class="field" style="margin-top:12px">
+      <label>Token address</label>
+      <input type="text" id="listToken" placeholder="0x...">
+      <label>Months, 5 to 12</label>
+      <input type="text" id="listMonths" value="5" inputmode="numeric">
+      <label>Reward tokens to send now (optional)</label>
+      <input type="text" id="listFund" placeholder="0" inputmode="decimal">
+      <div class="small-note">Sent with the listing, and the token starts paying today once rewards have begun. All tokens pay over the same 30-day periods, so its first one covers only the days left in the current period. You can also send tokens to the vault later.</div>
+    </div>
+    <div class="row"><span class="label">Price</span><span class="value" id="listPrice">-</span></div>
+    <button class="secondary" id="listBtn" disabled>Pay and list</button>
+    <div class="status" id="listStatus"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const HUGE = 1n << 100n;
+let shares = 0n;
+let exitFeeBps = 300n;
+let sendLock = false;
+const P = () => App.pool;
+
+/** Pool buttons and every label that names the pool's tokens */
+function showPool() {
+  const tabs = $("poolTabs");
+  tabs.replaceChildren(...VAULT_POOLS.map((p) => {
+    const b = document.createElement("button");
+    b.className = "secondary small" + (p === P() ? " active" : "");
+    b.textContent = p.name;
+    b.addEventListener("click", () => {
+      if (p === P()) return;
+      choosePool(p.key);
+      for (const id of ["aInput", "bInput", "withdrawPct", "sendPct"]) $(id).value = "";
+      for (const id of ["depositStatus", "withdrawStatus", "rewardStatus", "sendStatus", "listStatus"]) clearStatus($(id));
+      showPool();
+      refreshAll().catch((e) => setStatus($("rewardStatus"), "error", errorText(e)));
+      showReturns(); if (App.chart) App.chart.select(CHART_KEY[p.key]);
+    });
+    return b;
+  }));
+  $("pageTitle").textContent = P().name + " Staking";
+  document.title = P().name + " Staking";
+  $("poolNote").textContent = P().note;
+  $("lblA").textContent = P().a.symbol;
+  $("lblB").textContent = P().b.symbol;
+  $("lblMyA").textContent = P().a.symbol + " in your stake";
+  $("lblMyB").textContent = P().b.symbol + " in your stake";
+}
+showPool();
+
+function button(text, onClick) {
+  const b = document.createElement("button");
+  b.className = "secondary small";
+  b.textContent = text;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+async function tokenInfo(address) {
+  const key = address.toLowerCase();
+  let symbol = "?", decimals = DECIMALS[key];
+  try { symbol = String(await erc20(address).symbol()).slice(0, 16); } catch {}
+  if (decimals === undefined) {
+    try { decimals = Number(await erc20(address).decimals()); } catch { decimals = 18; }
+  }
+  return { address, symbol, decimals, verified: VERIFIED.has(key) };
+}
+
+// Token names come from the token's own contract, so they only ever go in through textContent.
+function rewardRow(info, owed, detail, action) {
+  const row = document.createElement("div"); row.className = "reward";
+  const left = document.createElement("div");
+  const name = document.createElement("div");
+  name.textContent = fmt(owed, info.decimals, 6) + " " + info.symbol;
+  if (!info.verified) {
+    const t = document.createElement("span"); t.className = "tag unverified"; t.textContent = "UNVERIFIED"; name.append(t);
+  }
+  const meta = document.createElement("div"); meta.className = "meta";
+  meta.textContent = detail || "";
+  left.append(name, meta); row.append(left);
+  if (action) row.append(action);
+  return row;
+}
+
+async function refreshRewards() {
+  const list = $("rewardList");
+  const v = vault();
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const showAll = $("showUnverified").checked;
+  const [tokens, owed, , ends, excluded, earnsOnRefresh] = await lens().getRewardOwedStats(P().vault, App.user);
+  const start = await v.rewardsStartTime();
+  const grace = await v.RENEWAL_GRACE_PERIOD();
+  const renewWindow = await v.RENEWAL_WINDOW();
+  const rows = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const info = await tokenInfo(tokens[i]);
+    if (!info.verified && !showAll) continue;
+    const [finalTime] = await v.rewardData(tokens[i]);
+    const running = ends[i] > now;
+    const permanent = finalTime === ethers.MaxUint256;
+    let detail = running ? "Streaming until " + new Date(Number(ends[i]) * 1000).toLocaleDateString() : "No stream running";
+    if (!permanent) {
+      detail += ", listing ends " + new Date(Number(finalTime) * 1000).toLocaleDateString();
+      if (now < finalTime - renewWindow) {
+        detail += ", renewable from " + new Date(Number(finalTime - renewWindow) * 1000).toLocaleDateString();
+      } else if (now < finalTime + grace) {
+        detail += ", renewable now, safe from archiving until " + new Date(Number(finalTime + grace) * 1000).toLocaleDateString();
+      }
+    }
+    let action = null;
+    const status = $("rewardStatus");
+    if (!running && now >= start && (permanent || now < finalTime)) {
+      action = button("Start stream", () => sendTx(status, "Start stream", v.setRewardParams(tokens[i])).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e))));
+    } else if (!running && !permanent && now >= finalTime + grace) {
+      action = button("Archive", () => sendTx(status, "Archive", v.archive(i)).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e))));
+    }
+    rows.push(rewardRow(info, owed[i], detail, action));
+  }
+
+  // Tokens whose listing has ended stay claimable for good, so check every token ever listed that is not active.
+  const count = await v.rewardTokenCount();
+  for (let at = 0n; at < count; at += 200n) {
+    const page = await lens().getRewardTokens(P().vault, at, 200n);
+    for (const token of page) {
+      if (await v.isActive(token)) continue;
+      const earned = await v.earned(App.user, token);
+      if (earned === 0n) continue;
+      const info = await tokenInfo(token);
+      if (!info.verified && !showAll) continue;
+      const status = $("rewardStatus");
+      rows.push(rewardRow(info, earned, "Listing has ended, still claimable", button("Claim", () =>
+        sendTx(status, "Claim", v.getRewardForTokens([token])).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e))))));
+    }
+  }
+  // Contracts, such as a Safe, earn only after claiming once. Pools that never claim are left out.
+  if (excluded || !earnsOnRefresh) {
+    const status = $("rewardStatus");
+    const note = document.createElement("div");
+    note.className = "small-note";
+    if (excluded && earnsOnRefresh) {
+      note.textContent = "This address is not earning right now. Recheck it to start earning.";
+      note.append(" ", button("Recheck", () => sendTx(status, "Recheck", v.refreshRewardStatus(App.user)).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e)))));
+    } else {
+      note.textContent = "This address is a contract, so its shares earn nothing until it claims rewards once. Claiming opts it in for good.";
+      note.append(" ", button("Opt in", () => sendTx(status, "Opt in", v.getReward()).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e)))));
+    }
+    rows.unshift(note);
+  }
+  list.replaceChildren(...rows);
+  if (!rows.length) {
+    const n = document.createElement("div"); n.className = "small-note"; n.textContent = "No rewards to show."; list.append(n);
+  }
+}
+
+async function refreshAll() {
+  if (!App.user) return;
+  const pool = P();
+  const v = vault();
+  $("poolPrice").textContent = priceText(pool, await poolPrice());
+
+  const [balA, balB, total, under, fee] = await Promise.all([
+    erc20(pool.a.address).balanceOf(App.user), erc20(pool.b.address).balanceOf(App.user),
+    v.totalSupply(), lens().getUnderlyingBalances(pool.vault, App.user), v.exitFeeBps(),
+  ]);
+  if (pool !== P()) return; // the pool was switched while reading
+  shares = await v.balanceOf(App.user);
+  exitFeeBps = fee;
+  $("balA").textContent = fmt(balA, pool.a.decimals, pool.a.places);
+  $("payWithRow").classList.toggle("hidden", !wethPool());
+  const payEth = payWithEth(), ethBal = payEth ? await App.provider.getBalance(App.user) : 0n;
+  if (payEth) { $("balB").textContent = fmt(ethBal, 18, pool.b.places) + " ETH (and " + fmt(balB, 18, pool.b.places) + " WETH)"; $("lblB").textContent = "ETH, wrapped into WETH for you"; }
+  else { $("balB").textContent = fmt(balB, pool.b.decimals, pool.b.places); $("lblB").textContent = pool.b.symbol; }
+  $("payWithNote").textContent = payEth ? "The page wraps exactly this much ETH into WETH first: one more transaction. Anything unused comes back as WETH." : "";
+  $("balA").dataset.raw = balA.toString();
+  $("balB").dataset.raw = (payEth ? (ethBal > GAS_KEEP ? ethBal - GAS_KEEP : 0n) : balB).toString(); // MAX keeps a little ETH for gas
+  const held = unsortAmounts(pool, under[0], under[1]);
+  $("myA").textContent = fmt(held.a, pool.a.decimals, pool.a.places);
+  $("myB").textContent = fmt(held.b, pool.b.decimals, pool.b.places);
+  $("myShare").textContent = total > 0n ? (Number((shares * 1000000n) / total) / 10000).toLocaleString() + "%" : "0%";
+  $("exitFeeNote").textContent = `Every withdrawal pays a ${Number(fee) / 100}% exit fee, which stays in the vault as rewards for holders.`;
+
+  try {
+    const [mine, all] = await Promise.all([
+      lens().getVotingWeight(pool.vault, App.user, 7n), lens().getTotalVotingWeight(pool.vault, 7n),
+    ]);
+    $("myVote").textContent = all > 0n ? (Number((mine * 1000000n) / all) / 10000).toLocaleString() + "% of the total" : "0%";
+  } catch { $("myVote").textContent = "-"; }
+
+  // Rewards are credited per UTC day: what a day pays becomes claimable when it ends.
+  setStatus($("dayNote"), "info", "You earn from the moment you deposit. Each day's rewards unlock at midnight UTC, then you can claim them any time.");
+
+  $("depositBtn").disabled = false;
+  $("depositBtn").textContent = "Deposit";
+  $("withdrawBtn").disabled = shares === 0n;
+  $("exitBtn").disabled = shares === 0n;
+  $("claimBtn").disabled = false;
+  $("sendBtn").disabled = shares === 0n;
+  $("listBtn").disabled = false;
+  updateWithdrawPreview();
+  refreshListPrice();
+  await refreshRewards();
+}
+
+/* ---------- deposit ---------- */
+
+// The vault's own math sizes the other token, so the page and the contract cannot disagree.
+async function matchFrom(side) {
+  if (!App.user) return;
+  const pool = P();
+  const aIn = parseAmount($("aInput").value, pool.a.decimals);
+  const bIn = parseAmount($("bInput").value, pool.b.decimals);
+  const note = $("depositNote");
+  note.textContent = "";
+  try {
+    if (side === "a" && aIn > 0n) {
+      const [a0, a1] = sortAmounts(pool, aIn, HUGE);
+      const [, u0, u1] = await lens().previewDeposit(pool.vault, a0, a1);
+      $("bInput").value = ethers.formatUnits(unsortAmounts(pool, u0, u1).b, pool.b.decimals);
+    } else if (side === "b" && bIn > 0n) {
+      const [a0, a1] = sortAmounts(pool, HUGE, bIn);
+      const [, u0, u1] = await lens().previewDeposit(pool.vault, a0, a1);
+      $("aInput").value = ethers.formatUnits(unsortAmounts(pool, u0, u1).a, pool.a.decimals);
+    }
+    note.textContent = "Amounts are matched to the pool price. Anything unused is refunded.";
+  } catch (e) { note.textContent = errorText(e); }
+}
+
+/* Paying the WETH side with ETH: the page wraps exactly that much into WETH (WETH's deposit), then deposits as usual */
+const GAS_KEEP = 5n * 10n ** 15n; // ETH kept back for gas when MAX is pressed
+const wethPool = () => !!CONFIG.weth && P().b.address.toLowerCase() === CONFIG.weth.toLowerCase();
+const payWithEth = () => wethPool() && document.querySelector('input[name="payWith"]:checked')?.value === "eth";
+
+async function deposit() {
+  const status = $("depositStatus");
+  clearStatus(status);
+  const pool = P();
+  const a = parseAmount($("aInput").value, pool.a.decimals);
+  const b = parseAmount($("bInput").value, pool.b.decimals);
+  if (a === 0n || b === 0n) return setStatus(status, "error", "Enter both amounts.");
+  const btn = $("depositBtn");
+  btn.disabled = true;
+  try {
+    if (payWithEth()) {
+      const eth = await App.provider.getBalance(App.user);
+      if (eth < b) throw new Error(`You have ${ethers.formatEther(eth)} ETH: not enough to wrap ${ethers.formatEther(b)}, plus gas.`);
+      await sendTx(status, "Wrap ETH into WETH", new ethers.Contract(CONFIG.weth, ["function deposit() payable"], App.signer).deposit({ value: b }), { detail: ethers.formatEther(b) + " ETH, for the 0xBTC / WETH deposit" });
+    }
+    await ensureAllowance(status, pool.a.address, pool.vault, a, pool.a.symbol);
+    await ensureAllowance(status, pool.b.address, pool.vault, b, pool.b.symbol);
+    const [a0, a1] = sortAmounts(pool, a, b);
+    const [, used0, used1] = await lens().previewDeposit(pool.vault, a0, a1);
+    const bps = slippageBps($("slippageInput"));
+    await sendTx(status, "Deposit", vault(pool).deposit(a0, a1, minusSlippage(used0, bps), minusSlippage(used1, bps), App.user, deadline()));
+    $("aInput").value = ""; $("bInput").value = "";
+    await refreshAll();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+  btn.disabled = false;
+}
+
+/* ---------- withdraw ---------- */
+
+function pctToShares(text) {
+  const pct = Number(text);
+  if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return 0n;
+  return pct === 100 ? shares : (shares * BigInt(Math.round(pct * 10000))) / 1000000n;
+}
+
+async function updateWithdrawPreview() {
+  const amount = pctToShares($("withdrawPct").value);
+  if (amount === 0n) {
+    $("withdrawPreview").textContent = "-"; $("withdrawFee").textContent = "-";
+    return;
+  }
+  try {
+    const pool = P();
+    const [a0, a1, f0, f1] = await lens().previewRedeem(pool.vault, amount);
+    const out = unsortAmounts(pool, a0, a1), fee = unsortAmounts(pool, f0, f1);
+    const both = (x) => `${fmt(x.a, pool.a.decimals, pool.a.places)} ${pool.a.symbol} + ${fmt(x.b, pool.b.decimals, pool.b.places)} ${pool.b.symbol}`;
+    $("withdrawPreview").textContent = both(out);
+    $("withdrawFee").textContent = both(fee);
+  } catch {}
+}
+
+async function withdraw() {
+  const status = $("withdrawStatus");
+  clearStatus(status);
+  const amount = pctToShares($("withdrawPct").value);
+  if (amount === 0n) return setStatus(status, "error", "Enter a percent from 0 to 100.");
+  try {
+    const [a0, a1] = await lens().previewRedeem(P().vault, amount);
+    const bps = slippageBps($("slippageInput"));
+    await sendTx(status, "Withdraw", vault().redeem(amount, App.user, App.user, minusSlippage(a0, bps), minusSlippage(a1, bps), deadline()));
+    $("withdrawPct").value = "";
+    await refreshAll();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+}
+
+async function exitAll() {
+  const status = $("withdrawStatus");
+  clearStatus(status);
+  try {
+    const [a0, a1] = await lens().previewRedeem(P().vault, shares);
+    const bps = slippageBps($("slippageInput"));
+    await sendTx(status, "Withdraw everything", vault().exit(minusSlippage(a0, bps), minusSlippage(a1, bps), deadline()));
+    await refreshAll();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+}
+
+/* ---------- send shares ---------- */
+
+async function sendShares() {
+  const status = $("sendStatus");
+  clearStatus(status);
+  const to = $("sendTo").value.trim();
+  const amount = pctToShares($("sendPct").value);
+  if (!ethers.isAddress(to)) return setStatus(status, "error", "Enter a valid address.");
+  if (amount === 0n) return setStatus(status, "error", "Enter a percent from 0 to 100.");
+  if (sendLock) return;
+  sendLock = true;
+  try {
+    await sendTx(status, "Send shares", vault().transfer(to, amount));
+    $("sendPct").value = "";
+    await refreshAll();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+  finally { sendLock = false; }
+}
+
+/* ---------- listing ---------- */
+
+async function refreshListPrice() {
+  const token = $("listToken").value.trim();
+  const months = BigInt(/^\d+$/.test($("listMonths").value.trim()) ? $("listMonths").value.trim() : "0");
+  const price = $("listPrice");
+  if (!App.user || !ethers.isAddress(token) || months === 0n) { price.textContent = "-"; return; }
+  try {
+    const v = vault();
+    const fee = await v.quoteListing(token, months);
+    let text = fmt(fee, 6, 2) + " USDC";
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    if (await v.isActive(token)) {
+      const [finalTime] = await v.rewardData(token);
+      const opens = finalTime - (await v.RENEWAL_WINDOW());
+      if (now < opens) text += ", renewal opens " + new Date(Number(opens) * 1000).toLocaleString();
+    } else {
+      const ready = (await v.lastNewListingTime()) + (await v.LISTING_COOLDOWN());
+      if (now < ready) text += ", next new listing allowed " + new Date(Number(ready) * 1000).toLocaleString();
+    }
+    price.textContent = text;
+  } catch (e) { price.textContent = "Not available for this length"; }
+}
+
+async function listToken() {
+  const status = $("listStatus");
+  clearStatus(status);
+  const token = $("listToken").value.trim();
+  if (!ethers.isAddress(token)) return setStatus(status, "error", "Enter a valid token address.");
+  try {
+    const months = BigInt($("listMonths").value.trim());
+    const fee = await vault().quoteListing(token, months);
+    await ensureAllowance(status, CONFIG.usdc, P().vault, fee, "USDC");
+    let fund = 0n;
+    if ($("listFund").value.trim()) {
+      const decimals = Number(await erc20(token).decimals());
+      fund = parseAmount($("listFund").value, decimals);
+      if (fund > 0n) await ensureAllowance(status, token, P().vault, fund, "reward token");
+    }
+    await sendTx(status, "List token", vault().listRewardToken(token, months, fee, fund));
+    await refreshAll();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+}
+
+/* ---------- wiring ---------- */
+
+App.onConnect = refreshAll;
+let matchTimer;
+const debounce = (fn) => { clearTimeout(matchTimer); matchTimer = setTimeout(fn, 400); };
+$("aInput").addEventListener("input", () => debounce(() => matchFrom("a")));
+$("bInput").addEventListener("input", () => debounce(() => matchFrom("b")));
+$("maxA").addEventListener("click", () => { $("aInput").value = ethers.formatUnits($("balA").dataset.raw || "0", P().a.decimals); matchFrom("a"); });
+for (const r of document.querySelectorAll('input[name="payWith"]')) r.addEventListener("change", () => { $("bInput").value = ""; $("aInput").value = ""; refreshAll().catch(() => {}); });
+$("maxB").addEventListener("click", () => { $("bInput").value = ethers.formatUnits($("balB").dataset.raw || "0", P().b.decimals); matchFrom("b"); });
+$("withdrawPct").addEventListener("input", updateWithdrawPreview);
+document.querySelectorAll("[data-pct]").forEach((el) => el.addEventListener("click", () => { $("withdrawPct").value = el.dataset.pct; updateWithdrawPreview(); }));
+/* ---------- returns and price ---------- */
+const CHART_KEY = { b0x: "b0x-xbtc", weth: "xbtc-weth", rights: "b0x-rights" };
+const pct = (x) => (x == null ? "–" : x * 100 >= 1000 ? Math.round(x * 100).toLocaleString() + "%" : (x * 100).toFixed(x * 100 >= 10 ? 1 : 2) + "%");
+const usd$ = (x) => (x == null ? "–" : "$" + (x >= 1000 ? Math.round(x).toLocaleString() : x >= 1 ? x.toFixed(2) : x.toPrecision(3)));
+let returnsRun = 0, histChart = null, histSeries = null;
+async function showReturns() {
+  const run = ++returnsRun, pool = P();
+  try {
+    const r = await vaultReturns(pool);
+    if (run !== returnsRun) return;
+    const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // unchanged numbers are left alone: no flicker
+    put("rTvl", r.tvlUsd == null ? "–" : usd$(r.tvlUsd));
+    put("rApr", r.tvlUsd ? pct(r.rewardApr) : "–");
+    const days = (d) => Math.max(0, d - Math.floor(Date.now() / 86400000));
+    const html = r.streams.length
+      ? "Paying now: " + r.streams.map((x) => `${x.perDay == null ? "?" : PriceChart.fmt(x.perDay)} ${x.symbol} a day${x.usdPerDay != null ? ` (${PriceChart.fmt(x.usdPerDay, true)})` : ""}, ${days(x.endDay)} more days`).join("; ")
+        + ". Every stake earns its share of these, by time staked." + (r.unpriced ? ` ${r.unpriced} reward token${r.unpriced === 1 ? " has" : "s have"} no USD price here and ${r.unpriced === 1 ? "is" : "are"} left out of the APR.` : "") + " Swap fees come on top."
+      : "No reward stream is paying right now. Mining's B0x and ETH reach the vaults when the token jar splits (anyone can do it), and a stream starts from them for the next 30 days.";
+    if ($("rStreams").dataset.h !== html) { $("rStreams").dataset.h = html; $("rStreams").innerHTML = html; }
+  } catch (e) { if (run === returnsRun) $("rStreams").textContent = "Could not read the returns: " + errorText(e); }
+  // history, from a B0xScan data host's price samples
+  try {
+    let samples = null;
+    for (const b of PriceChart.dataBases(Number(CONFIG.chainId))) { try { const res = await fetch(b + "prices.json", { cache: "no-cache" }); if (res.ok) { samples = await res.json(); break; } } catch {} }
+    if (run !== returnsRun) return;
+    const key = CHART_KEY[pool.key], pts = (samples || []).filter((x) => x.vaults && x.vaults[key] && x.vaults[key].apr != null).map((x) => ({ time: x.t, value: x.vaults[key].apr * 100 }));
+    const uniq = []; for (const x of pts) if (!uniq.length || x.time > uniq[uniq.length - 1].time) uniq.push(x);
+    if (uniq.length < 2) { $("rHist").hidden = true; const t = samples ? "The APR's history builds up as B0xScan samples it." : "The APR's history shows once B0xScan's data host is reachable."; if ($("rHistNote").textContent !== t) $("rHistNote").textContent = t; return; }
+    if ($("rHist").hidden) $("rHist").hidden = false;
+    if ($("rHistNote").textContent !== "Reward APR over time, from B0xScan's samples.") $("rHistNote").textContent = "Reward APR over time, from B0xScan's samples.";
+    if (!histChart) {
+      histChart = LightweightCharts.createChart($("rHist"), { autoSize: true, layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11 },
+        grid: { vertLines: { visible: false }, horzLines: { color: "rgba(35,40,56,0.6)" } }, rightPriceScale: { borderColor: "#232838" }, timeScale: { borderColor: "#232838", timeVisible: true },
+        localization: { priceFormatter: (v) => v.toFixed(v >= 100 ? 0 : 2) + "%" } });
+      histSeries = histChart.addSeries(LightweightCharts.AreaSeries, { lineColor: "#3ecf8e", topColor: "rgba(62,207,142,0.25)", bottomColor: "rgba(62,207,142,0.02)", lineWidth: 2 });
+    }
+    const hsig = uniq.length + ":" + uniq[uniq.length - 1].time;
+    if (hsig !== histChart.__sig) { histChart.__sig = hsig; histSeries.setData(uniq); histChart.timeScale().fitContent(); }
+  } catch {}
+}
+showReturns(); setInterval(() => document.visibilityState === "visible" && showReturns(), 60000);
+mountPriceChart($("priceChart"), CHART_KEY[P().key]).then((c) => { App.chart = c; }).catch((e) => { $("priceChart").textContent = "The price chart could not load: " + (e.message || e); });
+
+$("depositBtn").addEventListener("click", deposit);
+$("withdrawBtn").addEventListener("click", withdraw);
+$("exitBtn").addEventListener("click", exitAll);
+$("sendBtn").addEventListener("click", sendShares);
+$("listBtn").addEventListener("click", listToken);
+$("listToken").addEventListener("input", refreshListPrice);
+$("listMonths").addEventListener("input", refreshListPrice);
+$("showUnverified").addEventListener("change", () => App.user && refreshRewards());
+$("claimBtn").addEventListener("click", () => {
+  const status = $("rewardStatus");
+  sendTx(status, "Claim rewards", vault().getReward()).then(refreshAll).catch((e) => setStatus(status, "error", errorText(e)));
+});
+</script>
+</body>
+</html>

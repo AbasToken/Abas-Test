@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x Stats</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<script src="orderTemplate.js?v=2135a1f1"></script>
+<script src="solcVersions.js?v=f07b4169"></script>
+<script src="addresses.js?v=f3834b94"></script>
+</head>
+<body>
+<div class="wrap">
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab">Vanity Address Mining</a>
+    <a href="stats.html" class="tab active" aria-current="page">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <h1>B0x Stats</h1>
+  <div class="subtitle">Live from the proof of work, staking and token contracts. Prices come from our own pools and Chainlink's ETH/USD feed. Refreshes every minute.</div>
+  <div class="status" id="statsNote" style="margin:0 0 16px"></div>
+
+  <div class="panel"><h2>Price</h2><div class="summary" id="sPrice"></div></div>
+  <div class="panel"><h2>Staking</h2><div id="sPools"></div></div>
+  <div class="panel"><h2>Mining</h2><div class="summary" id="sMining"></div></div>
+  <div class="panel"><h2>Supply</h2><div class="summary" id="sSupply"></div></div>
+
+  <div class="panel" id="calc">
+    <h2>Mining calculator</h2>
+    <div class="small-note" style="margin:0 0 10px">What a hashrate earns at today's difficulty and rewards. Difficulty adjusts every 2,016 solutions toward one solution per target time, so if your hashrate joins the network, everyone's solutions (yours included) get harder and the network's pace comes back to that.</div>
+    <div class="split">
+      <div><label for="cRate">Your hashrate</label><input type="text" id="cRate" inputmode="decimal" value="1" autocomplete="off"></div>
+      <div><label for="cUnit">Unit</label><select id="cUnit"><option value="1e3">KH/s</option><option value="1e6">MH/s</option><option value="1e9" selected>GH/s</option><option value="1e12">TH/s</option></select></div>
+    </div>
+    <div class="split">
+      <div><label for="cPower">Power use, watts (optional)</label><input type="text" id="cPower" inputmode="decimal" placeholder="e.g. 250" autocomplete="off"></div>
+      <div><label for="cKwh">Electricity, $ per kWh (optional)</label><input type="text" id="cKwh" inputmode="decimal" placeholder="e.g. 0.12" autocomplete="off"></div>
+    </div>
+    <div class="summary" id="cOut"></div>
+  </div>
+</div>
+<script>
+"use strict";
+if (!App.provider) App.provider = rpcProvider();
+const P = App.provider;
+const MINING_ABI = ["function epochCount() view returns (uint256)", "function rewardEra() view returns (uint256)", "function getMiningDifficulty() view returns (uint256)",
+  "function readjustsToWhatDifficulty() view returns (uint256)", "function miningTarget() view returns (uint256)", "function latestDifficultyPeriodStarted() view returns (uint256)",
+  "function latestDifficultyPeriodStarted2() view returns (uint256)", "function blocksFromReadjust() view returns (uint256)", "function blocksToReadjust() view returns (uint256)",
+  "function seconds_Until_adjustmentSwitch() view returns (uint256)", "function targetTime() view returns (uint256)", "function tokensMinted() view returns (uint256)",
+  "function maxSupplyForEra() view returns (uint256)", "function getCirculatingSupply() view returns (uint256)", "function totalETH_MintedToMiners() view returns (uint256)",
+  "function totalETHtoSendUserAtCurrentTime() view returns (uint256)", "function totalOwedAtCurrentTime() view returns (uint256)", "function timeFromLastSolve() view returns (uint256)",
+  "function locked() view returns (bool)", "function startTime() view returns (uint256)",
+  "function TotalForContract(uint256,uint256) view returns (uint256,uint256,uint256)", "function totalB0xToSendAtTime(uint256,uint256) view returns (uint256)"];
+const STATS_ABI = ["function inflationMined() view returns (uint256,uint256,uint256,uint256)", "function toNextEraDays() view returns (uint256,uint256,uint256,uint256)",
+  "function toNextEraEpochs() view returns (uint256,uint256,uint256)"];
+const TOKEN_ABI = ["function totalSupply() view returns (uint256)", "function maxSupply() view returns (uint256)", "function balanceOf(address) view returns (uint256)"];
+const VAULT_ABI = ["function totalSupply() view returns (uint256)", "function getActiveTokens() view returns (address[])", "function currentStream(address) view returns (uint256,uint256,uint256)",
+  "function exitFeeBps() view returns (uint256)"];
+const LENS_ABI = ["function previewRedeem(address,uint256) view returns (uint256,uint256,uint256,uint256)"];
+const ETH_USD_FEED = { 1: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", 11155111: "0x694AA1769357215DE4FAC081bf1f309aDC325306", 31337: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" /* a local fork of Ethereum */ };
+const mining = new ethers.Contract(CONFIG.mining, MINING_ABI, P), stats = CONFIG.miningStats && new ethers.Contract(CONFIG.miningStats, STATS_ABI, P);
+const b0xT = new ethers.Contract(CONFIG.b0x, TOKEN_ABI, P), lensC = new ethers.Contract(CONFIG.lens, LENS_ABI, P);
+const S = {};   // the last reading, for the calculator
+
+const n = (x, d = 18) => Number(ethers.formatUnits(x, d));
+const num = (x, places = 2) => (x == null || !isFinite(x)) ? "-" : x.toLocaleString(undefined, { maximumFractionDigits: places });
+const usd = (x) => {
+  if (x == null || !isFinite(x)) return "-";
+  const a = Math.abs(x);
+  if (a === 0) return "$0";
+  if (a < 0.01) return x < 0 ? "under -$0.01" : "under $0.01";
+  const t = "$" + a.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return x < 0 ? "-" + t : t;
+};
+const rate = (h) => { const u = [["TH/s", 1e12], ["GH/s", 1e9], ["MH/s", 1e6], ["KH/s", 1e3]].find(([, v]) => h >= v) || ["H/s", 1]; return num(h / u[1], 2) + " " + u[0]; };
+const dur = (s) => (s == null || !isFinite(s)) ? "-" : s < 1.5 ? "1 second" : s < 90 ? num(s, 0) + " seconds" : s < 5400 ? num(s / 60, 1) + " minutes" : s < 172800 ? num(s / 3600, 1) + " hours" : s < 3.15e7 * 2 ? num(s / 86400, 1) + " days" : num(s / 3.156e7, 1) + " years";
+const settle = async (p) => { try { return await p; } catch { return null; } };
+function rows(box, list) {
+  const out = el("div");
+  for (const [k, v] of list) { if (v === undefined) continue; const r = el("div", "row"); r.append(el("span", "label", k), el("span", "value", v)); out.append(r); }
+  $(box).replaceChildren(...out.childNodes);
+}
+
+async function ethUsd() {
+  const feed = ETH_USD_FEED[Number(CONFIG.chainId)]; if (!feed) return null;
+  try { const k = JSON.parse(localStorage.getItem("b0x.ethUsd." + CONFIG.chainId) || "null"); if (k && Date.now() - k.at < 240000) return k.price; } catch {}
+  try {
+    const c = new ethers.Contract(feed, ["function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)", "function decimals() view returns (uint8)"], P);
+    const [[, a, , upd], d] = await Promise.all([c.latestRoundData(), c.decimals()]);
+    const price = a > 0n && Date.now() / 1000 - Number(upd) < 86400 ? Number(a) / 10 ** Number(d) : null;
+    try { localStorage.setItem("b0x.ethUsd." + CONFIG.chainId, JSON.stringify({ price, at: Date.now() })); } catch {}
+    return price;
+  } catch { return null; }
+}
+
+/** USD prices: ETH from Chainlink; 0xBTC from the 0xBTC/WETH pool; B0x from B0x/0xBTC; R0xBTC from B0x/R0xBTC */
+async function prices() {
+  const eth = await ethUsd(), byKey = Object.fromEntries(VAULT_POOLS.map((p) => [p.key, p]));
+  const [wethPer, b0xPerX, b0xPerR] = await Promise.all([byKey.weth && settle(poolPrice(byKey.weth)), byKey.b0x && settle(poolPrice(byKey.b0x)), byKey.rights && settle(poolPrice(byKey.rights))]);
+  const x = eth && wethPer ? eth * wethPer : null, b = x && b0xPerX ? x / b0xPerX : null, r = b && b0xPerR ? b * b0xPerR : null;
+  const map = { [CONFIG.weth.toLowerCase()]: eth, [CONFIG.xbtc.toLowerCase()]: x, [CONFIG.b0x.toLowerCase()]: b, [CONFIG.usdc.toLowerCase()]: 1, [ethers.ZeroAddress]: eth };
+  if (CONFIG.rightsTo0xBitcoin) map[CONFIG.rightsTo0xBitcoin.toLowerCase()] = r;
+  return { eth, xbtc: x, b0x: b, rights: r, b0xPerX, wethPer, map };
+}
+
+async function refresh() {
+  try {
+    const pr = await prices(); S.pr = pr;
+    rows("sPrice", [["1 B0x", pr.b0x ? usd(pr.b0x) + (pr.b0xPerX ? ` (${num(1 / pr.b0xPerX, 8)} 0xBTC)` : "") : pr.b0xPerX ? `${num(1 / pr.b0xPerX, 8)} 0xBTC (no USD price right now)` : "pool not open yet"],
+      ["1 0xBTC", usd(pr.xbtc)], ["1 R0xBTC", CONFIG.rightsTo0xBitcoin ? usd(pr.rights) : undefined], ["1 ETH", pr.eth ? usd(pr.eth) + " (Chainlink)" : "-"]]);
+
+    // staking: each vault's contents (all shares redeemed, exit fee included), rewards streaming now, and their yearly rate
+    const box = el("div");
+    for (const p of VAULT_POOLS) {
+      const v = new ethers.Contract(p.vault, VAULT_ABI, P);
+      const [ts, toks, fee] = await Promise.all([settle(v.totalSupply()), settle(v.getActiveTokens()), settle(v.exitFeeBps())]);
+      const red = ts ? await settle(lensC.previewRedeem(p.vault, ts)) : null;
+      const [t0, t1] = p.aIsToken0 ? [p.a, p.b] : [p.b, p.a];
+      const a0 = red ? red[0] + red[2] : 0n, a1 = red ? red[1] + red[3] : 0n;
+      const tvl = (n(a0, t0.decimals) * (pr.map[t0.address.toLowerCase()] ?? NaN)) + (n(a1, t1.decimals) * (pr.map[t1.address.toLowerCase()] ?? NaN));
+      const today = Math.floor(Date.now() / 86400000);
+      let daily = 0, parts = [];
+      for (const t of toks || []) {
+        const st = await settle(v.currentStream(t)); if (!st) continue;
+        const [amt, from, to] = st.map(Number); if (!amt || today < from || today >= to) continue;
+        const dec = DECIMALS[t.toLowerCase()] ?? 18, perDay = n(st[0], dec) / (to - from), price = pr.map[t.toLowerCase()];
+        const sym = Object.values(TOKEN).find((x) => x.address?.toLowerCase() === t.toLowerCase())?.symbol || (t.toLowerCase() === CONFIG.usdc.toLowerCase() ? "USDC" : t.toLowerCase() === CONFIG.weth.toLowerCase() ? "WETH" : short(t));
+        parts.push(`${num(perDay, 4)} ${sym}`);
+        if (price != null) daily += perDay * price;
+      }
+      const c = el("div", "summary"); c.style.marginBottom = "10px";
+      const r = (k, val) => { const d = el("div", "row"); d.append(el("span", "label", k), el("span", "value", val)); c.append(d); };
+      { const h = el("div"); h.append(el("strong", "", p.name)); c.append(h); }
+      r(`${t0.symbol} in the pool`, `${num(n(a0, t0.decimals), 4)} ${t0.symbol}`); r(`${t1.symbol} in the pool`, `${num(n(a1, t1.decimals), 4)} ${t1.symbol}`);
+      r("Value staked", isFinite(tvl) ? usd(tvl) : "-");
+      r("Rewards now", parts.length ? parts.join(" + ") + " a day" + (daily ? ` (${usd(daily)})` : "") : "none streaming today");
+      r("Staking APR", isFinite(tvl) && tvl > 0 && daily ? num((daily * 365 / tvl) * 100, 2) + " % a year (today's rewards, not compounded)" : "-");
+      r("Exit fee", fee != null ? Number(fee) / 100 + " %" : "-");
+      box.append(c);
+    }
+    $("sPools").replaceChildren(...box.childNodes);
+
+    // mining
+    const [ec, era, diff, nextDiff, target, startBlk, startTime, fromAdj, toAdj, emerg, tTime, minted, maxEra, circ, ethPaid, ethNow, b0xNow, sinceLast, locked, opens] = await Promise.all(
+      ["epochCount", "rewardEra", "getMiningDifficulty", "readjustsToWhatDifficulty", "miningTarget", "latestDifficultyPeriodStarted", "latestDifficultyPeriodStarted2", "blocksFromReadjust",
+       "blocksToReadjust", "seconds_Until_adjustmentSwitch", "targetTime", "tokensMinted", "maxSupplyForEra", "getCirculatingSupply", "totalETH_MintedToMiners",
+       "totalETHtoSendUserAtCurrentTime", "totalOwedAtCurrentTime", "timeFromLastSolve", "locked", "startTime"].map((m) => settle(mining[m]())));
+    const [infl, eraDays, eraEpochs, ethBal, jarB0x, jarEth, drops, totalSupply, maxSupply] = await Promise.all([stats && settle(stats.inflationMined()), stats && settle(stats.toNextEraDays()), stats && settle(stats.toNextEraEpochs()),
+      settle(P.getBalance(CONFIG.mining)), CONFIG.tokenJar && settle(b0xT.balanceOf(CONFIG.tokenJar)), CONFIG.tokenJar && settle(P.getBalance(CONFIG.tokenJar)),
+      CONFIG.tokenJar && settle(new ethers.Contract(CONFIG.tokenJar, ["function drops() view returns (uint256)"], P).drops()), settle(b0xT.totalSupply()), settle(b0xT.maxSupply())]);
+    const perSol = target ? 2 ** 256 / Number(target) : null;                       // hashes per solution
+    const avg = infl && Number(infl[3]) ? Number(infl[3]) : (fromAdj && startTime ? (Date.now() / 1000 - Number(startTime)) / Math.max(1, Number(fromAdj)) : null);
+    const netRate = perSol && avg ? perSol / avg : null;
+    const reward = infl ? n(infl[2]) : null, toNext = toAdj != null ? Number(toAdj) : null;
+    const fee = await settle(mining.TotalForContract(1n, toAdj || 1n));
+    Object.assign(S, { perSol, avg, netRate, reward, toAdj: toAdj ?? 1n, diff: diff ?? 0n, daily: eraDays ? n(eraDays[3]) : (reward && avg ? reward * 86400 / avg : null), target: tTime ? Number(tTime) : 600 });
+    const eraLeft = maxEra != null && minted != null ? n(maxEra - minted) : null;
+    rows("sMining", [
+      ["Mining", locked ? "open" : `not open yet${opens ? " (can open from " + new Date(Number(opens) * 1000).toLocaleString() + ")" : ""}`],   // locked: set once openMining ran
+      ["Current reward era", era != null ? `${era} / 55` + (eraDays ? ` (next era: ~${dur(Number(eraDays[0]) * 86400)})` : "") : "-"],
+      ["Epoch count (solutions)", num(Number(ec ?? 0), 0)],
+      ["Mining difficulty", diff != null ? `${num(Number(diff), 0)}` + (nextDiff != null ? ` (next: ${num(Number(nextDiff), 0)})` : "") : "-"],
+      ["Hashes per solution", perSol ? num(perSol, 0) : "-"],
+      ["Estimated network hashrate", netRate ? rate(netRate) : "-"],
+      ["Current average reward time", dur(avg)],
+      ["Current average reward", reward != null ? num(reward, 4) + " B0x per solve" + (S.pr?.b0x ? ` (${usd(reward * S.pr.b0x)})` : "") : "-"],
+      ["Reward if solved now", b0xNow != null ? num(n(b0xNow), 4) + " B0x" + (ethNow ? ` + ${num(n(ethNow), 6)} ETH` : "") + (sinceLast != null ? ` (${dur(Number(sinceLast))} since the last solve)` : "") : "-"],
+      ["Mining's ETH fee per solution", fee ? num(S.ethFee, 8) + " ETH" + (S.pr?.eth ? ` (${usd(S.ethFee * S.pr.eth)})` : "") : "-"],
+      ["Rewards until readjustment", toNext != null ? `${num(toNext, 0)} (~${dur(toNext * (avg || 0))})` : "-"],
+      ["Emergency adjustment if not all solved", emerg != null ? `in ${dur(Number(emerg))}` : "-"],
+      ["Last difficulty start block", startBlk != null ? num(Number(startBlk), 0) : "-"],
+      ["Last difficulty time", startTime ? `${new Date(Number(startTime) * 1000).toLocaleString()} (${dur(Date.now() / 1000 - Number(startTime))} ago)` : "-"],
+      ["Target time", tTime ? dur(Number(tTime)) : "-"],
+      ["ETH held by mining", ethBal != null ? num(n(ethBal), 6) + " ETH" : "-"],
+      ["ETH paid to miners so far", ethPaid != null ? num(n(ethPaid), 6) + " ETH" : "-"],
+      ["Waiting in the token jar for stakers", jarB0x != null ? `${num(n(jarB0x), 2)} B0x + ${num(n(jarEth ?? 0n), 6)} ETH` + (drops != null ? ` (split after ${16 - Number(drops) % 16} more drop${16 - Number(drops) % 16 === 1 ? "" : "s"})` : "") : undefined],
+    ]);
+    rows("sSupply", [
+      ["Mined supply remaining in era", eraLeft != null ? `${num(eraLeft, 0)} B0x` + (eraEpochs && reward ? ` (~${num(Number(eraEpochs[0]), 0)} solutions at ${dur(avg)} each = ~${dur(Number(eraEpochs[0]) * (avg || 0))})` : "") : "-"],
+      ["Tokens distributed via mining", minted != null ? num(n(minted), 0) + " B0x" : "-"],
+      ["Max mined supply for current era", maxEra != null ? num(n(maxEra), 0) + " B0x" : "-"],
+      ["Yearly inflation at today's pace", infl ? num(n(infl[0]), 0) + " B0x" : "-"],
+      ["Circulating B0x", circ != null ? num(n(circ), 0) + " B0x" : "-"],
+      ["Total B0x supply", totalSupply != null ? num(n(totalSupply), 0) + " B0x" : "-"],
+      ["Max possible B0x", maxSupply != null ? num(n(maxSupply), 0) + " B0x (the initial mint, plus a third of every 0xBTC that can ever be converted)" : "-"],
+      ["Market cap (circulating x price)", circ != null && S.pr?.b0x ? usd(n(circ) * S.pr.b0x) : "-"],
+    ]);
+    calc();
+    clearStatus($("statsNote"));
+  } catch (e) { setStatus($("statsNote"), "error", "Could not read the contracts: " + errorText(e)); }
+}
+
+/** The calculator. Mining pays more the longer it has been since the last solution, so what a solution pays depends
+ *  on how fast they come: mining itself is asked what one pays at the pace the network would solve with you in it
+ *  (today's difficulty). Over time the difficulty moves that pace back to the target time; then you get your share
+ *  of what mining pays out a day. */
+let calcSeq = 0;
+async function calc() {
+  const seq = ++calcSeq, h = Number($("cRate").value) * Number($("cUnit").value);
+  if (!(h > 0) || !S.perSol) { rows("cOut", [["", !S.perSol ? "Reading the contracts..." : "Enter a hashrate."]]); return; }
+  const total = (S.netRate || 0) + h, share = h / total, gap = Math.max(1, Math.round(S.perSol / total));   // seconds between solutions, everyone's
+  const ethC = new ethers.Contract(CONFIG.mining, ["function totalETHtoSendUserAtTime(uint256) view returns (uint256)", "function totalETHowedAtTime(uint256,uint256,uint256) view returns (uint256)"], P);
+  const at = (secs) => Promise.all([settle(mining.totalB0xToSendAtTime(secs, S.toAdj)), settle(ethC.totalETHtoSendUserAtTime(secs)), settle(ethC.totalETHowedAtTime(secs, S.diff, S.toAdj))]);
+  const [[b0xNow, ethNow, feeNow], [b0xT, ethT, feeT]] = await Promise.all([at(gap), at(S.target)]);   // at today's pace, and at the target time
+  if (seq !== calcSeq) return;
+  const pb = S.pr?.b0x, pe = S.pr?.eth, left = Number(S.toAdj);
+  const per = b0xNow != null ? n(b0xNow) : null, ethPer = ethNow != null && feeNow != null ? n(ethNow) - n(feeNow) : null;
+  const mineLeft = share * left;   // your expected part of the solutions left in this difficulty period
+  // Once the difficulty has adjusted: one solution every target time, you get `share` of them, each paying what mining pays at that gap
+  const solsDay = 86400 / S.target, b0xDay = b0xT != null ? share * solsDay * n(b0xT) : null, ethDay = ethT != null && feeT != null ? share * solsDay * (n(ethT) - n(feeT)) : null;
+  const w = Number($("cPower").value), kwh = Number($("cKwh").value), power = w > 0 && kwh > 0 ? (w / 1000) * 24 * kwh : null;
+  const value = (pb && b0xDay != null ? b0xDay * pb : 0) + (pe && ethDay != null ? ethDay * pe : 0);
+  const ethText = (x) => (x >= 0 ? `you receive ${num(x, 10)} ETH` : `you pay ${num(-x, 10)} ETH`) + (pe ? ` (${usd(x * pe)})` : "");
+  rows("cOut", [
+    ["Your share of the network", S.netRate ? num(share * 100, 2) + " % (the estimated network plus you)" : "-"],
+    ["This difficulty period", `${num(left, 0)} solutions left: about ${num(mineLeft, 1)} of them yours, one every ${dur(gap)} with you mining, so it ends in about ${dur(gap * left)}` + (per != null ? `; at ${num(per, 4)} B0x each, about ${num(mineLeft * per, 2)} B0x` + (pb ? ` (${usd(mineLeft * per * pb)})` : "") : "")],
+    ["ETH per solution now, reward less mining's fee", ethPer != null ? ethText(ethPer) : "-"],
+    ["B0x a day, once difficulty adjusts", b0xDay != null ? num(b0xDay, 4) + " B0x" + (pb ? ` (${usd(b0xDay * pb)})` : "") + ` (${num(share * solsDay, 2)} of the ${num(solsDay, 0)} solutions a day)` : "-"],
+    ["ETH a day, once difficulty adjusts", ethDay != null ? ethText(ethDay) : "-"],
+    ["B0x a month (30 days), once adjusted", b0xDay != null ? num(b0xDay * 30, 2) + " B0x" + (pb ? ` (${usd(b0xDay * 30 * pb)})` : "") : "-"],
+    ["Electricity a day", power != null ? usd(power) : undefined],
+    ["Profit a day, once adjusted", power != null ? usd(value - power) : undefined],
+  ]);
+}
+for (const id of ["cRate", "cUnit", "cPower", "cKwh"]) $(id).addEventListener("input", calc);
+$("cUnit").addEventListener("change", calc);
+if (!CONFIG.mining) setStatus($("statsNote"), "warn", "Mining is not live on this site yet.");
+else { refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 60000); }
+</script>
+</body>
+</html>

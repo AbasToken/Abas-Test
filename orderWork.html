@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x Address Orders</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<script src="orderTemplate.js?v=2135a1f1"></script>
+<script src="solcVersions.js?v=f07b4169"></script>
+<script src="compile.js?v=804862e7"></script>
+<script src="addresses.js?v=f3834b94"></script>
+<script src="verify.js?v=f4beb35f"></script>
+<script src="wallets.js?v=29ac11e3"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab active" aria-current="page">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <div class="tabs subtabs" aria-label="Vanity address mining">
+    <a href="orderWork.html" class="tab active" aria-current="page">Orders</a>
+    <a href="shop.html" class="tab">Shop</a>
+    <a href="mine.html" class="tab">Mine</a>
+  </div>
+  <h1>Address orders</h1>
+  <div class="subtitle">Pick how your contract's address should look. Miners compete to find it, and only you can launch there. One order covers the address on every EVM chain.</div>
+  <details class="howto"><summary>How it works</summary>
+    <ol>
+      <li>You choose how the address should look, and what will go there. Your payment waits in the orders contract.</li>
+      <li>Miners race to find it. The first to hand it over is paid.</li>
+      <li>You launch your contract there. Only your wallet can, on this chain and on any other EVM chain, whenever you like.</li>
+      <li>If nobody finds it, cancel: after the notice you chose, you take your payment back.</li>
+    </ol>
+    Want one now instead of waiting? <a href="shop.html">Addresses already found are in the shop.</a>
+  </details>
+  <div class="panel hidden" id="chainPanel">
+    <label for="chain">Chain to order and pay on</label>
+    <select id="chain"></select>
+    <div class="small-note">You pay in this chain's currency. Whichever you pick, the address is yours on all of them.</div>
+  </div>
+  <div class="status" id="siteNote" style="margin:0 0 16px"></div>
+
+  <div class="panel">
+    <div class="stats">
+      <div class="stat"><b id="statOpen">-</b><span>open orders</span></div>
+      <div class="stat"><b id="statHeld">-</b><span id="heldLabel">ETH waiting for miners</span></div>
+      <div class="stat"><b id="statFilled">-</b><span>addresses found</span></div>
+      <div class="stat"><b id="statPaid">-</b><span id="paidLabel">ETH paid to miners</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Wallet</h2>
+    <div id="walletDisconnected"><button class="primary" id="connectBtn">Connect Wallet</button>
+      <div class="small-note">You can look at every order without connecting.</div></div>
+    <div id="walletConnected" class="hidden">
+      <div class="row"><span class="label">Address</span><span class="value" id="walletAddress">-</span></div>
+      <div class="row"><span class="label">Network</span><span class="value" id="networkStatus">-</span></div>
+      <div class="row"><span class="label">Balance</span><span class="value" id="walletBalance">-</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Place an order</h2>
+    <div class="step-title"><span class="num">1</span>The address</div>
+    <div class="chips" id="presets" role="group" aria-label="Ready-made patterns"></div>
+    <label for="front">Address starts with</label>
+    <input type="text" id="front" placeholder="for example 00000022" autocomplete="off" spellcheck="false" maxlength="42">
+    <label for="end">Address ends with (optional)</label>
+    <input type="text" id="end" placeholder="for example b0c" autocomplete="off" spellcheck="false" maxlength="40">
+    <div class="preview" id="patternPreview">0x</div>
+    <div class="small-note" id="difficulty">Use 0-9 and a-f. Each extra character makes it 16 times harder to find.</div>
+    <div class="small-note addr" id="example"></div>
+
+    <div class="step-title"><span class="num">2</span>The contract</div>
+    <div class="field">
+      <label for="kind">What will you launch there?</label>
+      <select id="kind">
+        <option value="token">A simple token: just fill in the details (safest)</option>
+        <option value="code">My own contract: paste its code (safest)</option>
+        <option value="any" id="anyOption" class="hidden">Any contract: decide later, when you launch</option>
+        <option value="safe" id="safeOption" class="hidden">A vanity wallet: Safe, Coinbase Smart Wallet, Kernel, NFT account or CreateX</option>
+      </select>
+    </div>
+    <div id="kindSafe" class="hidden">
+      <label for="walletType">Which wallet</label>
+      <select id="walletType">
+        <option value="safe">Safe: a multisig (also works in Den)</option>
+        <option value="coinbase">Coinbase Smart Wallet</option>
+        <option value="kernel">ZeroDev Kernel: a smart account</option>
+        <option value="nft">NFT account (ERC-6551): a wallet owned by an NFT</option>
+        <option value="createx">CreateX: an address only you can deploy any contract to, later</option>
+      </select>
+      <div id="wSafe">
+        <label for="safeOwners">Owners: their wallets, one per line</label>
+        <textarea id="safeOwners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
+        <div class="split">
+          <div><label for="safeThreshold">Signatures needed</label><input type="text" id="safeThreshold" inputmode="numeric" value="1" autocomplete="off"></div>
+          <div><label for="safeKind">Safe version</label><select id="safeKind"><option value="141l2">Safe 1.4.1 L2: every chain, Ethereum included (recommended)</option><option value="141">Safe 1.4.1: Ethereum only, a little less gas per transaction</option><option value="130l2">Safe 1.3.0 L2: every chain, older version</option><option value="130">Safe 1.3.0: Ethereum only, older version</option></select></div>
+        </div>
+        <div class="small-note">A standard Safe (safe.global), made by Safe's own factory, which is at the same address on every chain that has it: so is your Safe's address. Its owners, threshold and version are part of the address, so they must be final. The L2 version works on every chain, Ethereum included, so it gives one address everywhere; the other only saves a little gas per transaction on Ethereum. It works in the Safe app and Den like any other Safe.</div>
+      </div>
+      <div id="wCoinbase" class="hidden">
+        <label for="cbOwners">Owners: their wallets, one per line</label>
+        <textarea id="cbOwners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
+        <div class="small-note">A Coinbase Smart Wallet made by Coinbase's own factory, with these wallets as its owners: any one of them can use it, and they can add more owners later, passkeys included. The first owners are part of the address, so they must be final.</div>
+      </div>
+      <div id="wKernel" class="hidden">
+        <label for="kernelOwner">Owner: the wallet that signs for it</label>
+        <input type="text" id="kernelOwner" placeholder="0x..." spellcheck="false" autocomplete="off">
+        <div class="small-note">A ZeroDev Kernel 3.1 smart account, made by ZeroDev's own factory, with ZeroDev's standard signer check: the same account ZeroDev's tools make for this owner. The owner is part of the address.</div>
+      </div>
+      <div id="wNft" class="hidden">
+        <div class="split">
+          <div><label for="nftToken">NFT contract</label><input type="text" id="nftToken" placeholder="0x..." spellcheck="false" autocomplete="off"></div>
+          <div><label for="nftId">Token ID</label><input type="text" id="nftId" inputmode="numeric" placeholder="42" autocomplete="off"></div>
+        </div>
+        <div class="split">
+          <div><label for="nftChain">The NFT's chain ID</label><input type="text" id="nftChain" inputmode="numeric" autocomplete="off"></div>
+          <div><label for="nftImpl">Account code (optional)</label><input type="text" id="nftImpl" placeholder="Tokenbound AccountV3" spellcheck="false" autocomplete="off"></div>
+        </div>
+        <div class="small-note">An ERC-6551 account: a wallet that belongs to one NFT, so whoever holds the NFT controls it, and it moves with the NFT when it is sold. Made by the standard ERC-6551 registry, using Tokenbound's AccountV3 unless you name other account code. It works at once, with no setup.</div>
+      </div>
+      <div id="wCreatex" class="hidden">
+        <label for="cxDeployer">The wallet that will deploy there</label>
+        <input type="text" id="cxDeployer" placeholder="0x..." spellcheck="false" autocomplete="off">
+        <div class="small-note">An address on CreateX (the public deployer at 0xba5Ed...ba5Ed on most chains) where only this wallet can ever deploy, and it can deploy any contract you like there later, on any chain. Good for a vanity address before the contract is written.</div>
+      </div>
+      <div class="small-note" id="walletWork"></div>
+    </div>
+    <div id="kindToken">
+      <div class="split">
+        <div><label for="tkName">Token name</label><input type="text" id="tkName" maxlength="60" autocomplete="off"></div>
+        <div><label for="tkSymbol">Symbol</label><input type="text" id="tkSymbol" maxlength="16" autocomplete="off"></div>
+      </div>
+      <label for="tkSupply">Total supply</label>
+      <input type="text" id="tkSupply" inputmode="decimal" placeholder="1000000" autocomplete="off">
+      <label for="tkOwner">Owner, who receives the whole supply</label>
+      <input type="text" id="tkOwner" placeholder="0x... (your wallet)" autocomplete="off" spellcheck="false">
+      <div class="small-note">A plain token with 18 decimals. The supply is fixed: nobody can ever create more.</div>
+    </div>
+    <div id="kindCode" class="hidden">
+      <label for="codeHex">Creation code, with its constructor arguments on the end</label>
+      <textarea id="codeHex" placeholder="0x6080..." spellcheck="false"></textarea>
+      <div class="status" id="codeInfo" style="margin:0 0 10px"></div>
+      <div class="status warn show">Your contract is created by a helper contract, not your wallet. If it gives its supply or ownership to <b>msg.sender</b>, they are lost for good. Pass your wallet as a constructor argument instead.</div>
+    </div>
+    <div class="small-note" id="verifyNote">After launching, this page publishes your contract's source code for you, so people can read it: one click on Sourcify, and on Etherscan with your free API key.</div>
+    <div id="kindAny" class="hidden">
+      <div class="status warn show" style="margin:0 0 10px">Less safe than ordering exact code: until something is launched at the address on a chain, whoever holds your wallet's key can put any contract there. Launch soon, and burn it on the chains you will not use (on "Use on another chain"). If you know the code already, order it exactly instead.</div>
+      <div class="status info show" style="margin:0 0 10px">You order just the address. When it is found you choose what goes there: a proxy to a contract you deployed, your own full contract with its constructor, or a simple token. Creation code can be at most 24,576 bytes, or any size behind a proxy.<br><br>Publishing its source later: Sourcify checks it directly. Etherscan cannot, because a small loader creates it; it shows the source once one normal copy is verified, which the page can launch for you. For Etherscan to check it directly, order the exact code instead.</div>
+    </div>
+    <div class="small-note" id="finalNote">The code must be final. Changing anything, even the name, needs a new order. In return this is the safest kind of address: only this exact code, with these exact arguments and owners, can ever be at it, on any chain, whoever launches it. Even if your wallet's key leaked, nobody could put anything else there. Want it on one chain only? Put a check like <code>require(block.chainid == 1);</code> in its constructor (1 is Ethereum; use your chain's ID): then it cannot launch on any other chain at all, not even as an exact copy.</div>
+
+    <div id="whoStep" class="hidden">
+    <div class="step-title"><span class="num">3</span>Who can find it</div>
+    <select id="who" aria-label="Who can find it">
+      <option value="all">Any miner: the first to find it is paid</option>
+      <option value="private">Only miners I choose (a private order)</option>
+    </select>
+    <div id="whoPrivate" class="hidden">
+      <label for="miners">Their wallets, one per line (up to 5)</label>
+      <textarea id="miners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
+      <div class="small-note">Only these wallets can fill the order; anyone else's find is refused. You can name more later, or open it to every miner, but never take a miner off: that keeps them safe while they work. The pattern stays public.</div>
+    </div>
+    </div>
+
+    <div class="step-title"><span class="num">4</span>The payment</div>
+    <div class="split">
+      <div><label for="payment" id="paymentLabel">Payment to the miner (ETH)</label><input type="text" id="payment" inputmode="decimal" placeholder="0.01" autocomplete="off"><div class="small-note" id="capNote"></div></div>
+      <div><label for="notice">Cancel notice (days)</label><input type="text" id="notice" inputmode="numeric" value="7" autocomplete="off"><div class="small-note">1 to 180</div></div>
+    </div>
+    <div class="small-note" id="similar"></div>
+    <div class="small-note" id="noticeNote">Your payment is locked until a miner fills the order. To get it back you must cancel and wait this long. Longer notice makes a hard order safer for miners to work on.</div>
+    <div class="status warn" id="lockWarning" style="margin:12px 0 4px"></div>
+    <div class="summary hidden" id="summary"></div>
+    <button class="primary" id="orderBtn" disabled>Connect wallet to order</button>
+    <div class="status" id="orderStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Orders</h2>
+    <div class="status warn" id="attention" style="margin:0 0 12px"></div>
+    <div class="filters" id="filters"></div>
+    <div class="toolbar">
+      <input type="text" id="search" aria-label="Find an order" placeholder="Find an order by number or address" autocomplete="off" spellcheck="false">
+      <div><select id="sort" aria-label="Sort orders"><option value="new">Newest first</option><option value="pay">Best pay for miners</option></select></div>
+    </div>
+    <label class="check hidden" id="notifyRow"><input type="checkbox" id="notify"> Tell me when a miner finds one of my orders, while this page is open</label>
+    <div class="status" id="listStatus"></div>
+    <div id="orderList"><div class="small-note">Loading orders...</div></div>
+    <button class="secondary hidden" id="moreBtn">Show older orders</button>
+  </div>
+
+  <div class="panel">
+    <h2>For miners</h2>
+    <div class="status info" id="bestOrder" style="margin:0 0 12px"></div>
+    <div class="small-note" style="margin:0 0 12px">You are paid in two steps. First you <b>reserve</b> the order with your find, which stops the customer from taking a refund for an hour. Then you sign the address over, for every chain, and are paid. Several miners can reserve the same order: the first to finish is paid, so do both at once.</div>
+    <details style="margin-top:14px"><summary>Submit a nonce by hand</summary>
+      <div class="split">
+        <div><label for="fillId">Order number</label><input type="text" id="fillId" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="fillNonce">Nonce</label><input type="text" id="fillNonce" placeholder="0x..." autocomplete="off" spellcheck="false"></div>
+      </div>
+      <label for="fillChallenge">Challenge it was mined with</label>
+      <input type="text" id="fillChallenge" placeholder="0x..." autocomplete="off" spellcheck="false">
+      <div class="small-note"><span class="maxlink" style="float:none;margin:0" id="useChallenge">Use mining's current challenge</span></div>
+      <button class="primary" id="fillBtn" disabled>Connect wallet to submit</button>
+      <div class="status" id="fillStatus"></div>
+    </details>
+    <details><summary>Mine with a GPU</summary>
+      <div class="preview" id="minerCommand"></div>
+      <div class="small-note">Picks the best paying open order, finds the address, submits it, and moves on to the next.</div>
+    </details>
+  </div>
+</div>
+<script>
+"use strict";
+const ORDERS_ABI = [
+  "event Ordered(uint256 indexed id, address indexed customer, bytes32 initCodeHash, uint160 mask, uint160 pattern, uint256 payment, uint32 notice)",
+  "function orderCount() view returns (uint256)", "function held() view returns (uint256)", "function maxPayment() view returns (uint256)", "function maxHeld() view returns (uint256)", "function paused() view returns (bool)",
+  "function getOrder(uint256) view returns (tuple(address customer, uint96 payment, bytes32 initCodeHash, uint64 refundableAt, uint32 notice, uint160 mask, uint160 pattern))",
+  "function check(uint256,address,bytes32,uint96) view returns (address mined, bytes32 salt, bool matches)",
+  "function order(bytes32,uint160,uint160,uint32) payable returns (uint256)", "function orderFor(bytes32,uint160,uint160,uint32,address[]) payable returns (uint256)",
+  "function addMiners(uint256,address[])", "function openToAll(uint256)", "function minersOf(uint256) view returns (address[])", "function canFill(uint256,address) view returns (bool)", "function MAX_MINERS() view returns (uint256)", "function addPayment(uint256) payable", "function extendNotice(uint256,uint32)",
+  "function minPayment() view returns (uint256)", "function pricePool() view returns (address)", "function quoteMinPayment() view returns (uint256)", "function refreshMinPayment() returns (uint256)", "function CANCEL_FEE_BPS() view returns (uint256)", "function requestCancel(uint256)", "function withdrawCancel(uint256)", "function refund(uint256,address)", "function reserve(uint256,bytes32,uint96) returns (address)", "function fill(uint256,bytes32,uint96,uint256,bytes) returns (address)",
+  "function getFill(uint256) view returns (" + FILL_TUPLE + ")", "function reservedUntil(uint256) view returns (uint256)", "function reserved(uint256,address) view returns (bool)",
+  "function orderRecipe(bytes,uint160,uint160,uint32,address[],bytes) payable returns (uint256)", "function isRecipe(uint256) view returns (bool)", "function recipeBlock(uint256) view returns (uint256)",
+  "event RecipeOrdered(uint256 indexed id, bytes recipe, bytes extra)",
+];
+/* ---------- vanity wallets: orders for an address of another factory (wallets.js, B0xRecipes) ---------- */
+const coder = ethers.AbiCoder.defaultAbiCoder();
+const Wallet = { here: {}, cur: { error: "Fill in the wallet's details." }, seq: 0 };
+const WALLET_PANELS = { safe: "wSafe", coinbase: "wCoinbase", kernel: "wKernel", nft: "wNft", createx: "wCreatex" };
+function walletForm() {
+  return { owners: $(Wallet.type === "coinbase" ? "cbOwners" : "safeOwners").value, threshold: $("safeThreshold").value, version: $("safeKind").value,
+    owner: $("kernelOwner").value, token: $("nftToken").value, tokenId: $("nftId").value, chainId: $("nftChain").value, impl: $("nftImpl").value, deployer: $("cxDeployer").value };
+}
+/** Builds the chosen wallet's recipe (it reads its factory once), then refreshes the summary */
+async function rebuildWallet() {
+  const t = Wallet.type = $("walletType").value, seq = ++Wallet.seq;
+  for (const [k, id] of Object.entries(WALLET_PANELS)) $(id).classList.toggle("hidden", k !== t);
+  let r;
+  if (!Wallet.here[t]) r = { error: `${WALLETS[t].name} is not on ${CHAIN_NAME}.` };
+  else try { r = await WALLETS[t].build(walletForm(), reader); } catch (e) { r = { error: "Could not read the wallet's factory: " + errorText(e) }; }
+  if (seq !== Wallet.seq) return; // a newer edit won
+  Wallet.cur = r;
+  $("walletWork").textContent = r.weight ? `This address takes ${r.weight} hashes per try (a contract address takes 1), so it takes about ${r.weight} times as long to find, and miners will want about ${r.weight} times the pay.` : "";
+  showPattern();
+}
+async function loadSafe() { // only where the orders contract takes recipe orders, and for the wallets whose factories are here
+  try {
+    if (!CONFIG.recipes || !readOrders) return;
+    await readOrders.isRecipe(0n).catch((e) => { if (!/revert|CALL_EXCEPTION/i.test(String(e))) throw e; });
+    Wallet.here = await walletsHere(reader);
+    if (!Object.values(Wallet.here).some(Boolean)) return;
+    for (const o of $("walletType").options) o.hidden = o.disabled = !Wallet.here[o.value];
+    if (!Wallet.here[$("walletType").value]) $("walletType").value = Object.keys(WALLETS).find((k) => Wallet.here[k]);
+    if (!$("nftChain").value) $("nftChain").value = String(Number(CONFIG.chainId));
+    $("safeOption").classList.remove("hidden"); restoreKind(); rebuildWallet();
+  } catch {}
+}
+/** What a recipe order was placed with, from its RecipeOrdered event: { recipe, extra }, or null */
+const recipeLogs = new Map();
+const recipeWanted = new Set();
+async function recipeOf(id) {
+  if (recipeLogs.has(id)) return recipeLogs.get(id);
+  let out = null;
+  try {
+    const blk = Number(await readOrders.recipeBlock(id));
+    const logs = await readOrders.queryFilter(readOrders.filters.RecipeOrdered(id), blk, blk);
+    if (logs.length) out = { recipe: logs[0].args.recipe, extra: logs[0].args.extra };
+  } catch {}
+  recipeLogs.set(id, out); return out;
+}
+const PAGE = 20;
+const ready = !!(CONFIG.orders && CONFIG.addressLauncher);
+const readOrders = ready && new ethers.Contract(CONFIG.orders, ORDERS_ABI, reader);
+const readLauncher = ready && new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, reader);
+const writeOrders = () => new ethers.Contract(CONFIG.orders, ORDERS_ABI, App.signer);
+const writeLauncher = () => new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, App.signer);
+const State = { orders: [], filter: null, shown: PAGE, onNetwork: false, now: 0, caps: null, busy: 0, seen: null, linked: Number(new URLSearchParams(location.search).get("order") ?? NaN) };
+/* ---------- placing an order ---------- */
+
+function readPattern() {
+  const front = $("front").value.trim().toLowerCase().replace(/^0x/, ""), end = $("end").value.trim().toLowerCase();
+  if (!/^[0-9a-f]*$/.test(front) || !/^[0-9a-f]*$/.test(end)) return { error: "Only 0-9 and a-f can appear in an address." };
+  if (front.length + end.length > 40) return { error: "An address has only 40 characters." };
+  if (!front && !end) return { error: "" };
+  const free = 40 - front.length - end.length;
+  return {
+    mask: BigInt("0x" + "f".repeat(front.length) + "0".repeat(free) + "f".repeat(end.length)),
+    pattern: BigInt("0x" + front + "0".repeat(free) + end), chars: front.length + end.length,
+  };
+}
+
+function showPattern() {
+  const p = readPattern(), box = $("patternPreview"), note = $("difficulty");
+  box.textContent = "";
+  showExample(p); showSimilar(); showSummary();
+  if (p.error !== undefined) {
+    box.append("0x" + "·".repeat(40));
+    note.textContent = p.error || "Use 0-9 and a-f. Each extra character makes it 16 times harder to find.";
+    note.style.color = p.error ? "var(--red)" : "";
+    return;
+  }
+  note.style.color = "";
+  box.append(patternNode(p.mask, p.pattern));
+  const w = $("kind").value === "safe" ? Wallet.cur.weight || 1 : 1; // a wallet's address takes more hashes per try
+  const s = secondsFor(p.chars * 4) * w;
+  note.textContent = `${plural(p.chars, "fixed character")}: ${aboutSpan(s)} on average for ${GPU_NAME}` + (w > 1 ? `, as this wallet's address (${w} hashes per try)` : "") + "." + (s > 60 * DAY ? " Very few miners could find this." : "");
+  if (!$("notice").dataset.touched) $("notice").value = String(Math.min(180, Math.max(7, Math.ceil((3 * s) / DAY))));
+}
+
+/** Says how much gets locked and for how long, as soon as both are filled in */
+function showLock() {
+  const value = parseAmount($("payment").value, 18), days = Number($("notice").value), box = $("lockWarning");
+  if (value > 0n && Number.isInteger(days) && days >= 1 && days <= 180) setStatus(box, "warn", `Your ${eth(value)} could be locked for up to ${plural(days, "day")}.`);
+  else clearStatus(box);
+}
+
+/* Ready-made patterns to start from. Each is [label, starts with, ends with]. */
+const PRESETS = [["8 zeros", "00000000", ""], ["0000...0000", "0000", "0000"], ["...b0c", "", "b0c"], ["c0ffee", "c0ffee", ""], ["dead...beef", "dead", "beef"], ["1111111", "1111111", ""]];
+function showPresets() {
+  const box = $("presets");
+  for (const [name, front, end] of PRESETS) {
+    const b = el("button", "secondary", name); b.type = "button";
+    b.addEventListener("click", () => { $("front").value = front; $("end").value = end; showPattern(); showLock(); showSummary(); });
+    box.append(b);
+  }
+}
+
+/** One made-up address that fits the pattern, to show what the result can look like */
+function showExample(p) {
+  const box = $("example"); box.textContent = "";
+  if (!p || p.error !== undefined) return;
+  const m = p.mask.toString(16).padStart(40, "0"), v = p.pattern.toString(16).padStart(40, "0"), rand = ethers.hexlify(ethers.randomBytes(20)).slice(2);
+  box.append("For example: 0x");
+  for (let i = 0; i < 40; i++) box.append(m[i] === "f" ? el("b", "fixed", v[i]) : rand[i]);
+}
+
+/** What orders of about the same difficulty offered or paid: real prices from this chain, to judge a payment by */
+function showSimilar() {
+  const box = $("similar"), p = readPattern(); box.textContent = "";
+  if (p.error !== undefined || !State.orders.length) return;
+  const want = p.chars * 4, near = State.orders.filter((o) => Math.abs(bitsOf(o.mask) - want) <= 4 && (o.fill || o.payment > 0n))
+    .sort((a, b) => Math.abs(bitsOf(a.mask) - want) - Math.abs(bitsOf(b.mask) - want) || b.id - a.id).slice(0, 3);
+  // A suggestion from what found orders paid per hour of work, once there are enough of them to go by
+  const rates = State.orders.filter((o) => o.fill).map((o) => Number(ethers.formatEther(o.fill.paid)) / Math.max(secondsFor(bitsOf(o.mask)) / 3600, 1 / 60)).sort((a, b) => a - b);
+  if (rates.length >= 3) {
+    const median = rates[Math.floor(rates.length / 2)], hours = Math.max(secondsFor(want) / 3600, 1 / 60), guess = median * hours;
+    const shown = guess >= 1 ? guess.toFixed(2) : Number(guess.toPrecision(2)).toString();
+    const use = el("span", "maxlink", "use it"); use.style.cssText = "float:none;margin:0 0 0 4px";
+    use.addEventListener("click", () => { $("payment").value = shown; showLock(); showSummary(); });
+    box.append(`At the rate found orders paid here (middle of ${rates.length}), this one would be about ${shown} ${CURRENCY}`, use, ". ");
+  }
+  if (!near.length) return void box.append("No earlier order here was about this hard, so there is no price to compare with yet.");
+  box.append("Orders about this hard: ");
+  near.forEach((o, i) => {
+    const chars = bitsOf(o.mask) / 4, what = o.fill ? `paid ${eth(o.fill.paid)} and was found` : `offers ${eth(o.payment)}, not found yet`;
+    box.append((i ? "; " : "") + `order ${o.id} (${Number.isInteger(chars) ? chars : chars.toFixed(1)} characters) ${what}`);
+  });
+  box.append(".");
+}
+
+/** Everything the order will be, in one place, before paying */
+function showSummary() {
+  const box = $("summary"), p = readPattern(), c = readCode(), value = parseAmount($("payment").value, 18), days = Number($("notice").value);
+  box.textContent = "";
+  const ok = p.error === undefined && !c.error && value > 0n && Number.isInteger(days) && days >= 1 && days <= 180;
+  const started = p.error !== "" || value > 0n || ["tkName", "tkSymbol", "codeHex"].some((id) => $(id).value.trim());
+  box.classList.toggle("hidden", !ok && !started);
+  if (!ok) { // say what is still missing, in order
+    const missing = [p.error === undefined ? null : p.error || "Choose how the address starts or ends.", c.error || null, value > 0n ? null : "Enter the payment to the miner.", Number.isInteger(days) && days >= 1 && days <= 180 ? null : "Cancel notice must be 1 to 180 days."].filter(Boolean);
+    box.append(el("div", "", "Still needed: " + missing.join(" ")));
+    return;
+  }
+  const row = (label, value) => { const r = el("div", "row"); r.append(el("span", "label", label), el("span", "value", value)); box.append(r); };
+  row("Address", patternText(p.mask, p.pattern));
+  row("Contract", c.label);
+  const w = readMiners();
+  if (w.error) { box.textContent = ""; box.append(el("div", "", "Still needed: " + w.error)); return; }
+  row("Who can find it", w.miners.length ? `only ${w.miners.map(short).join(", ")} (private)` : "any miner");
+  row("You pay", `${eth(value)} on ${CHAIN_NAME}, to the miner who finds it`);
+  row("If nobody finds it", `cancel, then wait ${plural(days, "day")} to take it back`);
+  row("Where it works", c.recipe ? (c.backup?.deployer ? "every chain with CreateX, deployed only by that wallet" : "every chain that has its factory; anyone can deploy it, its owners are fixed in the address") : "every EVM chain, launched only by this wallet");
+}
+
+/** The miners a private order names, from the form: { miners } (empty for any miner), or { error } */
+function readMiners() {
+  if ($("who").value !== "private") return { miners: [] };
+  const list = $("miners").value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  if (!list.length) return { error: "Name at least one miner's wallet, or choose any miner." };
+  if (list.length > 5) return { error: "A private order can name at most 5 miners." };
+  const bad = list.find((x) => !ethers.isAddress(x) || BigInt(x) === 0n);
+  if (bad) return { error: ethers.isAddress(bad.toLowerCase()) ? `"${bad}" has a typo: its capital letters do not match the address. Check it, or paste it in lower case.` : `"${bad}" is not a wallet address.` };
+  const seen = new Set(list.map((x) => x.toLowerCase())); if (seen.size !== list.length) return { error: "A miner is named twice." };
+  return { miners: list.map((x) => ethers.getAddress(x)) };
+}
+
+/** The exact creation code to launch, or a message saying what is missing */
+function readCode() {
+  const kind = $("kind").value;
+  if (kind === "safe") return Wallet.cur;
+  if (kind === "any") return Any.hash ? { hash: Any.hash, label: "Any contract, chosen at launch" } : { error: "This kind of order is not available right now. Reload the page." };
+  if (kind === "token") return tokenCode({ name: $("tkName").value, symbol: $("tkSymbol").value, supply: $("tkSupply").value, owner: $("tkOwner").value });
+  const c = cleanCode($("codeHex").value, 49152);
+  if (!c.error && typeof codeLoader !== "undefined" && codeLoader.name()) c.label = codeLoader.name(); // the uploaded contract's own name
+  return c;
+}
+
+function showPastedCode() {
+  const box = $("codeInfo"); clearStatus(box);
+  if (!$("codeHex").value.trim()) return;
+  const c = readCode(); if (c.error) setStatus(box, "error", c.error); else showCodeInfo(box, c.code);
+}
+
+/** The address pattern in short, like 0x0022...c */
+function patternText(mask, pattern) {
+  const m = mask.toString(16).padStart(40, "0"), p = pattern.toString(16).padStart(40, "0");
+  const front = m.match(/^f*/)[0].length, end = m.match(/f*$/)[0].length;
+  return "0x" + p.slice(0, front) + (front + end < 40 ? "..." : "") + (end ? p.slice(40 - end) : "");
+}
+
+/** Saves a backup of an order's code as a file, named after what it is: B0x-order-12_CAFE-token_0x0022...c_Sepolia.json */
+function download(hash, code, label, id, mask, pattern, source) {
+  const clean = (t) => String(t).replace(/[^A-Za-z0-9.]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const name = ["B0x-order" + (id != null ? "-" + id : ""), clean(label), patternText(mask, pattern), clean(CHAIN_NAME)].filter(Boolean).join("_") + ".json";
+  let more = {};
+  try { // what verifying it needs later: the arguments on the end of the code, the compiler and the source where known
+    const { args, verify } = verifyInfo(code, source);
+    more = { constructorArguments: args, ...(verify ? { verify } : {}) };
+  } catch {}
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ note: "Keep this file. You need it to launch at your ordered address, and it has what verifying the contract needs.", order: id ?? null, chain: CHAIN_NAME, chainId: Number(CONFIG.chainId), address: patternText(mask, pattern), label, codeHash: hash, code, ...more, ...(source ? { source } : {}) }, null, 1)], { type: "application/json" }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/** A backup file of a vanity wallet order: everything deploying it needs, with the order's N once it is found */
+function downloadRecipe(c, id, p) {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ note: "Keep this file: with the order's N (shown once it is found) it deploys your wallet on any chain that has its factory.", order: id, chain: CHAIN_NAME, chainId: Number(CONFIG.chainId),
+    address: patternText(p.mask, p.pattern), label: c.label, ...c.backup, recipe: c.recipe, recipeHash: c.hash, extra: c.extra }, null, 1)], { type: "application/json" }));
+  a.download = `B0x-wallet-order_${patternText(p.mask, p.pattern)}_${CHAIN_NAME.replace(/[^A-Za-z0-9]+/g, "-")}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function placeOrder() {
+  const status = $("orderStatus"); clearStatus(status);
+  const fail = (t) => setStatus(status, "error", t);
+  const p = readPattern(); if (p.error !== undefined) return fail(p.error || "Choose how the address should start or end.");
+  const c = readCode(); if (c.error) return fail(c.error);
+  const value = parseAmount($("payment").value, 18); if (value <= 0n) return fail("Enter how much to pay the miner.");
+  if (State.caps?.one && value > State.caps.one) return fail(`One order can hold at most ${eth(State.caps.one)} for now.`);
+  if (State.minPay && value < State.minPay) return fail(`An order must pay at least ${eth(State.minPay)} on ${CHAIN_NAME}, to keep out spam. It all goes to the miner who fills it.`);
+  const days = Number($("notice").value); if (!Number.isInteger(days) || days < 1 || days > 180) return fail("Cancel notice must be 1 to 180 whole days.");
+  const who = readMiners(); if (who.error) return fail(who.error);
+  const btn = $("orderBtn"); btn.disabled = true;
+  if (c.recipe) { // a vanity wallet: one call, with what deploying it needs published alongside
+    try {
+      const days32 = BigInt(days * DAY), args = [c.recipe, p.mask, p.pattern, days32, who.miners, c.extra];
+      setStatus(status, "info", "Checking the order...");
+      await reader.call({ from: App.user, to: CONFIG.orders, value, data: writeOrders().interface.encodeFunctionData("orderRecipe", args) });
+      downloadRecipe(c, null, p);
+      const receipt = await sendTx(status, "Vanity wallet order", writeOrders().orderRecipe(...args, { value }), { detail: `${patternText(p.mask, p.pattern)} · ${c.label} · ${eth(value)}` });
+      const placed = receipt.logs.map((l) => { try { return writeOrders().interface.parseLog(l); } catch { return null; } }).find((x) => x?.name === "Ordered");
+      const id = placed ? Number(placed.args[0]) : null;
+      if (id !== null) historyByTx(receipt.hash, { order: id });
+      setStatus(status, "success", `Order ${id ?? ""} placed. When a miner finds the address, come back here and deploy your wallet in one click. A backup of its setup was downloaded, and the order itself keeps it too.`.replace("Order  placed", "Order placed"));
+      State.filter = "mine"; State.autoFilter = false; await refresh();
+    } catch (e) { setStatus(status, "error", errorText(e)); }
+    btn.disabled = !State.onNetwork;
+    return;
+  }
+  try {
+    const hash = c.hash || ethers.keccak256(c.code);
+    if (c.code) {
+    // Try the code first: a contract that cannot launch would waste the payment
+    setStatus(status, "info", "Checking that your contract can launch...");
+    const trial = new ethers.Interface(LAUNCHER_ABI).encodeFunctionData("launch", [ethers.ZeroHash, App.user + "0".repeat(24), c.code]);
+    try { await reader.call({ from: App.user, to: CONFIG.addressLauncher, data: trial }); }
+    catch (e) { throw new Error("This contract would fail to launch, so no order was placed: " + errorText(e)); }
+    }
+    const source = $("kind").value === "code" ? codeLoader.source() : null; // compiled here: publishing its source later needs nothing more
+    const kept = c.code && saveCode(hash, c.code, c.label, source);
+    if (c.code) download(hash, c.code, c.label, null, p.mask, p.pattern, source); // two copies: this browser, and a file straight away
+    const days32 = BigInt(days * DAY);
+    // Test through the site's own connection, so a wallet's unreadable error can't hide the reason
+    setStatus(status, "info", "Checking the order...");
+    const args = who.miners.length ? ["orderFor", [hash, p.mask, p.pattern, days32, who.miners]] : ["order", [hash, p.mask, p.pattern, days32]];
+    await reader.call({ from: App.user, to: CONFIG.orders, value, data: writeOrders().interface.encodeFunctionData(...args) });
+    const receipt = await sendTx(status, who.miners.length ? "Private order" : "Order", writeOrders()[args[0]](...args[1], { value }), { detail: `${patternText(p.mask, p.pattern)} · ${c.label} · ${eth(value)}` });
+    const placed = receipt.logs.map((l) => { try { return writeOrders().interface.parseLog(l); } catch { return null; } }).find((x) => x?.name === "Ordered");
+    const id = placed ? Number(placed.args[0]) : null;
+    if (id !== null) historyByTx(receipt.hash, { order: id });
+    if (!c.code) setStatus(status, "success", "Order placed. When a miner finds your address, come back here to choose what to launch. Only this wallet can.");
+    else {
+      setStatus(status, "success", `Order ${id ?? ""} placed. Your contract's code was downloaded as a file${kept ? " and is saved in this browser" : ""}. Keep the file: browser storage can be wiped, and you need the code to launch. `.replace("Order  placed", "Order placed"));
+      const b = el("button", "secondary small", "Download another copy"); b.addEventListener("click", () => download(hash, c.code, c.label, id, p.mask, p.pattern, source)); status.append(b);
+    }
+    State.filter = "mine"; State.autoFilter = false; await refresh();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+  btn.disabled = !State.onNetwork;
+}
+
+/* ---------- reading orders ---------- */
+
+let refreshes = 0; // only the newest refresh writes: a slower one started earlier would show the old state
+async function refresh() {
+  if (!ready) return;
+  if (Private.on === false && !Private.checked) { Private.checked = true; await loadPrivate(); }
+  const status = $("listStatus"), mine = ++refreshes;
+  try {
+    await loadAny();
+    const [count, held, cap, paused, block] = await Promise.all([readOrders.orderCount(), readOrders.held(), readOrders.maxPayment().catch(() => 0n), readOrders.paused(), reader.getBlock("latest")]);
+    State.now = Number(block.timestamp); State.caps = { one: cap };
+    if (State.minPay === undefined) { // newer orders contracts: a minimum payment, and a share kept when an order is cancelled
+      const [minPay, feeBps] = await batchRead(reader, [[readOrders, "minPayment"], [readOrders, "CANCEL_FEE_BPS"]]);
+      State.minPay = minPay ?? 0n; State.feeBps = feeBps ?? 0n;
+    }
+    // where the minimum follows 50 cents in ETH (a Uniswap v3 price): what it would be now
+    const [pool, quote, minNow] = await batchRead(reader, [[readOrders, "pricePool"], [readOrders, "quoteMinPayment"], [readOrders, "minPayment"]]);
+    State.usdMin = pool && BigInt(pool) !== 0n && quote ? quote : null;
+    if (minNow != null) State.minPay = minNow;
+    // Orders that can still change are read again; launched and cancelled ones are final. Batched: two rounds of reads.
+    const ids = Array.from({ length: Number(count) }, (_, i) => i), final = (id) => { const k = State.orders.find((x) => x.id === id); return k && (k.state === "launched" || k.state === "refunded") ? k : null; };
+    const todo = ids.filter((id) => !final(id)), orders = await batchRead(reader, todo.map((id) => [readOrders, "getOrder", id]));
+    if (orders.some((o) => !o)) throw new Error("some orders could not be read");
+    const more = await batchRead(reader, todo.map((id, i) => (orders[i].payment > 0n ? [readOrders, "reservedUntil", id] : [readOrders, "getFill", id])));
+    const kinds = CONFIG.recipes ? await batchRead(reader, todo.map((id) => [readOrders, "isRecipe", id])) : [];
+    const openIds = Private.on ? todo.filter((id, i) => orders[i].payment > 0n) : [], lists = await batchRead(reader, openIds.map((id) => [readOrders, "minersOf", id]));
+    const minersById = new Map(openIds.map((id, k) => [id, lists[k] ? [...lists[k]] : []]));
+    const fresh = await Promise.all(todo.map(async (id, i) => {
+      const o = orders[i], open = o.payment > 0n, f = open ? null : more[i], until = open ? more[i] ?? 0n : 0n;
+      const filled = f && BigInt(f.mined) !== 0n, live = filled && (await reader.getCode(f.mined)) !== "0x";
+      const state = open ? (o.refundableAt > 0n ? "cancelling" : "open") : filled ? (live ? "launched" : "filled") : "refunded";
+      const recipe = !!kinds[i];
+      // a recipe order's salt is N, the word for the factory; its miner is kept in the signature field
+      const finder = !filled ? null : recipe ? (f.signature.length === 42 ? ethers.getAddress(f.signature) : null) : ethers.getAddress(f.salt.slice(0, 42));
+      return { id, customer: o.customer, payment: o.payment, hash: o.initCodeHash, refundableAt: Number(o.refundableAt), notice: Number(o.notice), mask: o.mask, pattern: o.pattern, state, reservedUntil: Number(until), launched: live, miners: minersById.get(id) || [], recipe,
+        fill: filled ? { miner: finder, mined: f.mined, challenge: f.challenge, salt: f.salt, paid: f.payment, signature: f.signature } : null };
+    }));
+    const list = ids.map((id) => final(id) || fresh[todo.indexOf(id)]);
+    if (mine !== refreshes) return;
+    const fills = list.filter((o) => o.fill), amount = (wei) => Number(ethers.formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 4 });
+    State.orders = list.reverse();
+    $("statOpen").textContent = String(list.filter((o) => o.payment > 0n).length); $("statHeld").textContent = amount(held);
+    $("statFilled").textContent = String(fills.length); $("statPaid").textContent = amount(fills.reduce((n, o) => n + o.fill.paid, 0n));
+    $("capNote").textContent = (cap ? (State.minPay ? `At least ${eth(State.minPay)}, at most ${eth(cap)} per order.` : `At most ${eth(cap)} per order.`) : State.minPay ? `At least ${eth(State.minPay)}.` : "")
+      + (State.usdMin ? " The minimum is 50 cents in ETH, from Uniswap's average price." : "")
+      + (State.feeBps ? ` Cancelling keeps ${Number(State.feeBps) / 100}% of it; a filled order costs nothing more.` : "");
+    // the stored minimum lags the ETH price until someone refreshes it: offer that when it's 5% or more off
+    const off = State.usdMin && State.minPay ? (State.usdMin > State.minPay ? State.usdMin - State.minPay : State.minPay - State.usdMin) * 100n / State.minPay : 0n;
+    if (off >= 5n) {
+      const b = el("button", "secondary small", `Update the minimum to ${eth(State.usdMin)} (50 cents now)`);
+      b.addEventListener("click", async () => {
+        if (!App.signer) return connectWallet();
+        try { await sendTx(status, "Update the minimum", writeOrders().refreshMinPayment()); State.minPay = undefined; refresh(); } catch {}
+      });
+      $("capNote").append(" ", b);
+    }
+    if (paused) setStatus($("siteNote"), "warn", "New orders are paused. Existing orders can still be filled, cancelled and launched.");
+    clearStatus(status);
+    noticeFound(); draw(); showSimilar(); showAttention(); showBest();
+  } catch (e) { if (mine === refreshes) { setStatus(status, "error", "Could not load the orders: " + errorText(e)); if (!State.orders.length) $("orderList").textContent = ""; } }
+}
+
+const FILTERS = {
+  all: ["All", () => true], open: ["Open", (o) => o.payment > 0n],
+  filled: ["Found", (o) => !!o.fill], mine: ["My orders", (o) => App.user && same(o.customer, App.user)],
+  fills: ["My finds", (o) => App.user && o.fill?.miner && same(o.fill.miner, App.user)],
+};
+const TAGS = { open: "Open", cancelling: "Being cancelled", filled: "Found", launched: "Launched", refunded: "Cancelled" };
+
+/** First view: your own orders if you have any, otherwise the open ones, otherwise all */
+function pickFilter() {
+  if (State.filter && !State.autoFilter) return; // the visitor chose one: keep it
+  const has = (key) => App.user && State.orders.some(FILTERS[key][1]);
+  State.filter = has("mine") ? "mine" : has("fills") ? "fills" : State.orders.some(FILTERS.open[1]) ? "open" : "all";
+  State.autoFilter = true;
+}
+
+function draw() {
+  pickFilter();
+  if (!State.linkShown && !Number.isNaN(State.linked) && State.orders.some((o) => o.id === State.linked)) { State.filter = "all"; State.autoFilter = false; State.linkShown = true; } // once: a link to one order opens on it
+  const f = $("filters"); f.textContent = "";
+  for (const [key, [name, test]] of Object.entries(FILTERS)) {
+    if ((key === "mine" || key === "fills") && !App.user) continue;
+    const b = el("button", "secondary" + (State.filter === key ? " active" : ""), `${name} ${State.orders.filter(test).length}`);
+    b.addEventListener("click", () => { State.filter = key; State.autoFilter = false; State.shown = PAGE; draw(); });
+    f.append(b);
+  }
+  const q = $("search").value.trim().toLowerCase().replace(/^#/, "");
+  const found = (o) => !q || String(o.id) === q || (o.fill && o.fill.mined.toLowerCase().includes(q.replace(/^0x/, ""))) || patternText(o.mask, o.pattern).includes(q);
+  const rows = State.orders.filter((o) => FILTERS[State.filter][1](o) && found(o)), box = $("orderList"); box.textContent = "";
+  if ($("sort").value === "pay") rows.sort((a, b) => payRate(b) - payRate(a) || b.id - a.id); // open orders first, best pay per hour of work
+  if (!rows.length) box.append(el("div", "small-note", q ? "No order matches that." : State.filter === "mine" ? "You have not placed an order yet." : State.filter === "fills" ? "You have not filled an order yet." : "Nothing here yet."));
+  const linkedAt = rows.findIndex((o) => o.id === State.linked);
+  if (linkedAt >= State.shown) State.shown = linkedAt + 1;
+  for (const o of rows.slice(0, State.shown)) box.append(card(o));
+  $("moreBtn").classList.toggle("hidden", rows.length <= State.shown);
+  const linked = !Number.isNaN(State.linked) && box.querySelector(`.order[data-id="${State.linked}"]`);
+  if (linked) { linked.classList.add("highlight"); if (!State.scrolled) { State.scrolled = true; linked.scrollIntoView({ block: "center" }); } }
+}
+
+/** Whether the connected wallet (or, without one, anyone) may fill this order: private orders name their miners */
+const forMe = (o) => !o.miners?.length || (!!App.user && o.miners.some((m) => same(m, App.user)));
+
+/** What an open order pays per hour of GPU work, in ether (0 for orders that are not open, or that you may not fill) */
+const payRate = (o) => (o.payment > 0n && forMe(o) ? Number(ethers.formatEther(o.payment)) / Math.max(secondsFor(bitsOf(o.mask)) / 3600, 1 / 3600) : 0);
+function rateText(o) {
+  const r = payRate(o), hours = secondsFor(bitsOf(o.mask)) / 3600;
+  return hours < 1 / 60 ? "under a minute of work" : `about ${r >= 1 ? r.toFixed(2) : r.toPrecision(2)} ${CURRENCY} per hour of work`;
+}
+
+/** The steps of an order, as a small line: placed, found, launched */
+function progress(o) {
+  const bar = el("div", "progress"), step = (text, cls) => bar.append(el("span", cls, text));
+  if (o.state === "refunded") { step("Placed", "done"); step("Cancelled, paid back", "off"); return bar; }
+  step("Placed", "done");
+  step(o.fill ? "Found" : o.state === "cancelling" ? "Being cancelled" : o.reservedUntil > State.now ? "Being handed over" : "Miners searching", o.fill ? "done" : o.state === "cancelling" ? "off" : "now");
+  step("Launched", o.launched ? "done" : o.fill ? "now" : "");
+  return bar;
+}
+
+/** For miners: how many orders are open, and which pays best for the work */
+function showBest() {
+  const open = State.orders.filter((o) => o.payment > 0n && o.reservedUntil <= State.now && forMe(o)), box = $("bestOrder");
+  if (!open.length) return setStatus(box, "info", "No open orders right now.");
+  const best = open.reduce((a, b) => (payRate(b) > payRate(a) ? b : a));
+  setStatus(box, "info", `${plural(open.length, "open order")} waiting. Best for the work: order ${best.id}, ${eth(best.payment)} for ${patternText(best.mask, best.pattern)} (${rateText(best)}).`);
+}
+
+/** Your orders that need you: found and waiting to launch, or ready to pay back */
+function showAttention() {
+  const box = $("attention"); clearStatus(box);
+  if (!App.user) return;
+  const mine = State.orders.filter(FILTERS.mine[1]), list = (os) => os.map((o) => o.id).join(", ");
+  const launch = mine.filter((o) => o.state === "filled"), back = mine.filter((o) => o.payment > 0n && o.refundableAt && State.now >= o.refundableAt && State.now >= o.reservedUntil);
+  const say = [];
+  if (launch.length) say.push(`${launch.length === 1 ? "Order " + list(launch) + " was" : "Orders " + list(launch) + " were"} found: ready for you to launch.`);
+  if (back.length) say.push(`You can take back the payment of order${back.length > 1 ? "s" : ""} ${list(back)}.`);
+  if (say.length) setStatus(box, "success", say.join(" "));
+}
+
+/** While the page is open: a browser notification when one of your open orders is found */
+function noticeFound() {
+  if (!App.user) return;
+  const now = new Map(State.orders.filter(FILTERS.mine[1]).map((o) => [o.id, o.state]));
+  if (State.seen && $("notify").checked && typeof Notification !== "undefined" && Notification.permission === "granted") {
+    for (const [id, st] of now) if (st === "filled" && ["open", "cancelling"].includes(State.seen.get(id))) {
+      const o = State.orders.find((x) => x.id === id);
+      try { new Notification(`B0x: order ${id} was found`, { body: `${o.fill.mined} is ready for you to launch on ${CHAIN_NAME}.` }); } catch {} // phones need a service worker for this: then nothing shows
+    }
+  }
+  State.seen = now;
+}
+
+function card(o) {
+  const c = el("div", "order"); c.dataset.id = o.id;
+  const head = el("div", "head"), title = el("strong", "", "Order " + o.id);
+  title.append(el("span", "tag " + o.state, TAGS[o.state]));
+  if (o.miners?.length) title.append(el("span", "tag private", "Private"));
+  const share = el("span", "copylink", "Copy link"); share.title = "A link straight to this order";
+  share.addEventListener("click", async () => { const u = new URL(location.href); u.searchParams.set("order", o.id); try { await navigator.clipboard.writeText(u.href); share.textContent = "Copied"; } catch { prompt("Link to this order:", u.href); } });
+  title.append(share);
+  if (readHistory().some((h) => h.chain === Number(CONFIG.chainId) && h.order === o.id)) { const h = el("a", "copylink", "History"); h.href = `history.html?order=${o.id}`; title.append(h); }
+  head.append(title, el("strong", "", eth(o.fill ? o.fill.paid : o.payment > 0n ? o.payment : 0n))); c.append(head);
+  const pat = el("div", "pattern");
+  if (o.fill) pat.append(foundNode(o)); else pat.append(patternNode(o.mask, o.pattern));
+  const row = (label, value) => { const r = el("div", "row"); r.append(el("span", "label", label)); const v = el("span", "value"); v.append(value); r.append(v); c.append(r); };
+  const bits = bitsOf(o.mask), mine = App.user && same(o.customer, App.user), any = same(o.hash, Any.hash);
+  if (!mine && (o.state === "launched" || o.state === "refunded") && o.id !== State.linked) { // someone else's finished order: one line is enough
+    c.classList.add("compact"); c.append(pat);
+    const line = el("div", "small-note");
+    line.append(o.launched ? "Launched by " : "Cancelled by ", link("/address/" + o.customer, short(o.customer)));
+    if (o.fill?.miner) line.append(" · found by ", link("/address/" + o.fill.miner, short(o.fill.miner)));
+    c.append(line); return c;
+  }
+  c.append(pat, progress(o));
+  const code = !mine ? null : any ? o.fill && savedAny(o.fill.mined) : savedCode(o.hash);
+  const wr = o.recipe && recipeLogs.get(o.id), wallet = wr && walletFromExtra(wr.extra);
+  if (o.recipe && !recipeLogs.has(o.id) && !recipeWanted.has(o.id)) { recipeWanted.add(o.id); recipeOf(o.id).then(() => { if (!State.busy && !document.querySelector("#orderList details[open]")) draw(); }); }
+  if (o.recipe) row("Contract", wallet ? `A vanity ${wallet.name}` : "A vanity wallet (Safe, Coinbase, Kernel, NFT account or CreateX)");
+  else if (any) row("Contract", o.launched && code ? code.label : o.launched ? "Chosen at launch" : "Any contract, chosen at launch");
+  else if (code) row("Contract", code.label + " (code saved in this browser)");
+  else if (mine && !o.recipe) row("Contract", "Code not in this browser: launch with your backup file");
+  row("Customer", link("/address/" + o.customer, mine ? "You" : short(o.customer)));
+  if (o.payment > 0n) {
+    row("Difficulty", `${bits % 4 ? (bits / 4).toFixed(1) : bits / 4} characters, ${aboutSpan(secondsFor(bits))} for ${GPU_NAME}`);
+    if (o.miners?.length) { const v = el("span"); o.miners.forEach((m, i) => v.append(i ? ", " : "", link("/address/" + m, App.user && same(m, App.user) ? "You" : short(m)))); row("Only these miners", v); }
+    row("For miners", forMe(o) ? rateText(o) : "private: only the miners named can fill it");
+    const left = o.refundableAt - State.now;
+    row(o.refundableAt ? "Safe to mine for" : "Cancel notice", o.refundableAt ? (left > 0 ? span(left) : "can be refunded at any moment") : span(o.notice));
+    if (o.reservedUntil > State.now) row("A miner has found it", "and is handing it over now");
+  }
+  if (o.fill) {
+    row("Found by", !o.fill.miner ? "a miner" : link("/address/" + o.fill.miner, App.user && same(o.fill.miner, App.user) ? "You" : short(o.fill.miner)));
+    row("Launch", o.launched ? "Live on " + CHAIN_NAME : mine ? (o.recipe ? "Ready for you to deploy" : "Ready for you to launch") : "Waiting for the customer");
+    if (o.recipe) row("N, for the factory", o.fill.salt); // with the setup, all deploying it needs, on any chain
+  }
+  if (mine && State.onNetwork) actions(c, o, code);
+  if (mine && o.fill) { const a = el("a", "maxlink", "Use this address on another chain"); a.href = `elsewhere.html?from=${CONFIG.chainId}&order=${o.id}`; a.style.cssText = "float:none;margin:10px 0 0;display:inline-block"; c.append(a); }
+  if (mine && o.launched && !o.recipe) c.append(verifyHelp(o, code));
+  if (mine && o.recipe && o.launched && wallet?.type === "safe") { const a = el("a", "maxlink", "Open it in the Safe app"); a.href = `https://app.safe.global/home?safe=${({ 1: "eth", 11155111: "sep" })[Number(CONFIG.chainId)] || "eth"}:${o.fill.mined}`; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "float:none;margin:10px 0 0;display:inline-block"; c.append(a); }
+  return c;
+}
+
+/** Publishing a launched order's source code: the code this browser kept for the order counts as what was launched */
+function verifyHelp(o, code) {
+  if (code && !launchRecord(o.fill.mined)) rememberLaunch(o.fill.mined, code.code, code.label, same(o.hash, Any.hash), code.source);
+  return verifyBox(o.fill.mined);
+}
+
+function foundNode(o) {
+  const a = el("span"), text = o.fill.mined.toLowerCase().slice(2), m = o.mask.toString(16).padStart(40, "0");
+  a.append("0x"); for (let i = 0; i < 40; i++) a.append(m[i] === "f" ? el("b", "fixed", text[i]) : text[i]);
+  if (!EXPLORER) return a;
+  const w = el("a"); w.href = EXPLORER + "/address/" + o.fill.mined; w.target = "_blank"; w.rel = "noopener"; w.style.color = "inherit"; w.append(a); return w;
+}
+
+function actions(c, o, code) {
+  const bar = el("div", "actions"), status = el("div", "status");
+  const add = (text, primary, fn) => {
+    const b = el("button", (primary ? "primary" : "secondary") + " small", text);
+    b.addEventListener("click", async () => {
+      b.disabled = true; State.busy++; // no automatic redraw while this runs, or while its error is on screen
+      let failed = false;
+      try { if (await fn() !== false) { State.busy--; await refresh(); return; } } catch (e) { failed = true; setStatus(status, "error", errorText(e)); }
+      b.disabled = false;
+      if (failed) setTimeout(() => { State.busy--; }, 30000); else State.busy--;
+    });
+    bar.append(b);
+  };
+  if (o.payment > 0n) {
+    add("Add payment", false, async () => {
+      const v = await askInline(bar, "How much " + CURRENCY + " to add?", "0.01"); if (!v) return false;
+      const value = parseAmount(v, 18); if (value <= 0n) throw new Error("Enter an amount of " + CURRENCY + ".");
+      await writeOrders().addPayment.staticCall(o.id, { value }); await sendTx(status, "Add payment", writeOrders().addPayment(o.id, { value }), { order: o.id, address: o.fill?.mined });
+    });
+    if (o.miners?.length) {
+      if (o.miners.length < 5) add("Name another miner", false, async () => {
+        const v = await askInline(bar, "Another miner's wallet (it can never be taken off again)", "0x..."); if (!v) return false;
+        if (!ethers.isAddress(v)) throw new Error("That is not a wallet address.");
+        await writeOrders().addMiners.staticCall(o.id, [v]); await sendTx(status, "Name a miner", writeOrders().addMiners(o.id, [v]), { order: o.id, address: o.fill?.mined });
+      });
+      add("Open to all miners", false, async () => {
+        if (!(await askConfirm(bar, `Let every miner fill order ${o.id} from now on? It cannot be made private again.`, "Open to all"))) return false;
+        await sendTx(status, "Open to all", writeOrders().openToAll(o.id), { order: o.id, address: o.fill?.mined });
+      });
+    }
+    if (!o.refundableAt) {
+      add("Extend notice", false, async () => {
+        const v = await askInline(bar, `New cancel notice in days. It is ${o.notice / DAY} now and can only go up, to 180.`, String(Math.min(180, o.notice / DAY + 7))); if (!v) return false;
+        const days = Number(v); if (!Number.isInteger(days) || days * DAY <= o.notice || days > 180) throw new Error("Enter more days than now, up to 180.");
+        await sendTx(status, "Extend notice", writeOrders().extendNotice(o.id, days * DAY), { order: o.id, address: o.fill?.mined });
+      });
+      add("Cancel order", false, async () => {
+        const kept = State.feeBps ? o.payment * State.feeBps / 10000n : 0n;
+        if (!(await askConfirm(bar, `Start cancelling order ${o.id}? Miners can still fill it for ${span(o.notice)}. After that you can take the payment back`
+          + (kept ? `, less the ${Number(State.feeBps) / 100}% cancellation fee: you get ${eth(o.payment - kept)} of ${eth(o.payment)}. If a miner fills it first, there is no fee.` : "."), "Start cancelling"))) return false;
+        await sendTx(status, "Cancel", writeOrders().requestCancel(o.id), { order: o.id, address: o.fill?.mined });
+      });
+    } else {
+      add("Keep the order", false, () => sendTx(status, "Keep order", writeOrders().withdrawCancel(o.id), { order: o.id, address: o.fill?.mined }));
+      const back = State.feeBps ? o.payment - o.payment * State.feeBps / 10000n : o.payment;
+      if (State.now >= o.refundableAt && State.now >= o.reservedUntil) add(State.feeBps ? `Take ${eth(back)} back` : "Take payment back", true, () => sendTx(status, "Refund", writeOrders().refund(o.id, App.user), { order: o.id, address: o.fill?.mined, detail: State.feeBps ? `${eth(back)} back, ${Number(State.feeBps) / 100}% kept` : undefined }));
+    }
+  }
+  if (o.recipe && o.fill) {
+    const wr = recipeLogs.get(o.id), wallet = wr && walletFromExtra(wr.extra);
+    const deploy = async (code) => {
+      const r = await recipeOf(o.id);
+      if (!r) throw new Error("Could not read this order's setup from the chain. Use your backup file: it names the factory, its call, and where N goes.");
+      const w = walletFromExtra(r.extra);
+      if (!w) throw new Error("This order is for another factory's address: deploy it with that factory, using the N shown.");
+      if (w.deployer && !same(w.deployer, App.user)) throw new Error(`Only ${w.deployer} can deploy at this CreateX address. Connect that wallet.`);
+      await sendTx(status, `Deploy ${w.name}`, deployWallet(w, App.signer, o.fill.salt, o.fill.mined, code), { order: o.id, address: o.fill.mined });
+    };
+    if (o.state === "filled" && wallet?.needsCode) { // CreateX: the customer brings any creation code now
+      const box = el("div"), ta = el("textarea"); ta.placeholder = "0x... the contract's creation code, with its constructor arguments"; ta.spellcheck = false; ta.style.minHeight = "64px";
+      const b = el("button", "primary small", "Deploy this contract there");
+      b.addEventListener("click", async () => {
+        const code = ta.value.trim(); if (!/^0x([0-9a-fA-F]{2})+$/.test(code)) return setStatus(status, "error", "Paste the creation code: 0x followed by hex.");
+        b.disabled = true; try { await deploy(code); await refresh(); } catch (e) { setStatus(status, "error", errorText(e)); } b.disabled = false;
+      });
+      box.append(el("label", "", "Deploy any contract at this address (only the deployer wallet can)"), ta, b); c.append(box);
+    } else if (o.state === "filled") add(wallet ? `Deploy your ${wallet.name}` : "Deploy your wallet", true, () => deploy());
+  } else if (o.state === "filled" && same(o.hash, Any.hash)) {
+    const b = el("button", "primary small", "Choose a contract and launch");
+    b.addEventListener("click", () => { b.remove(); State.busy++; anyLaunch(c, o, status); }); // no redraw while the form is open
+    bar.append(b);
+  } else if (o.state === "filled") {
+    const launch = async (pick) => {
+      if (!same(ethers.keccak256(pick.code), o.hash)) throw new Error("That is not the code this order was placed for.");
+      await launchAt(status, o.fill, pick, false);
+    };
+    if (code) add("Launch at this address", true, () => launch(code));
+    else add("Launch with my backup file", true, async () => {
+      const pick = await pickOrderFile(); if (!pick) return false;
+      await launch(pick); saveCode(o.hash, pick.code, pick.label, pick.source);
+    });
+  }
+  if (o.state === "refunded" || o.launched) { // the same pattern once more, for a new order
+    const again = el("button", "secondary small", "Order this pattern again"); again.type = "button";
+    again.addEventListener("click", () => {
+      const m = o.mask.toString(16).padStart(40, "0"), v = o.pattern.toString(16).padStart(40, "0"), front = m.match(/^f*/)[0].length, end = m.match(/f*$/)[0].length;
+      $("front").value = v.slice(0, front); $("end").value = end && front < 40 ? v.slice(40 - end) : ""; showPattern(); showLock(); showSummary();
+      $("front").scrollIntoView({ block: "center" }); $("front").focus();
+    });
+    bar.append(again);
+  }
+  if (code && !same(o.hash, Any.hash) && !o.launched && o.state !== "refunded") add("Download a copy", false, () => { download(o.hash, code.code, code.label, o.id, o.mask, o.pattern, code.source); return false; });
+  if (bar.children.length) c.append(bar, status);
+}
+
+/* ---------- private orders ---------- */
+
+// An orders contract from before private orders (2026-12-20) has no MAX_MINERS: then the choice is hidden and no checks run
+const Private = { on: false };
+async function loadPrivate() {
+  try { Private.on = (await readOrders.MAX_MINERS()) > 0n; } catch { Private.on = false; }
+  $("whoStep").classList.toggle("hidden", !Private.on);
+  if (!Private.on) $("who").value = "all";
+}
+
+/* ---------- orders for any contract ---------- */
+
+// An order for the launcher's LOADER_HASH can launch anything later: see AddressLauncher.launchAny.
+const Any = { hash: null };
+async function loadAny() {
+  if (Any.hash) return;
+  Any.hash = await readLauncher.LOADER_HASH(); $("anyOption").classList.remove("hidden"); restoreKind();
+}
+
+function anyLaunch(c, o, status) {
+  const form = launchForm(), go = el("button", "primary", "Launch");
+  form.box.append(go); c.insertBefore(form.box, status);
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try {
+      const pick = await form.read(); if (!pick) { go.disabled = false; return; }
+      await launchAt(status, o.fill, pick, true); State.busy--; await refresh();
+    } catch (e) { setStatus(status, "error", errorText(e)); go.disabled = false; }
+  });
+}
+
+/* ---------- miners ---------- */
+
+async function fillByHand() {
+  const status = $("fillStatus"); clearStatus(status);
+  const btn = $("fillBtn"); btn.disabled = true;
+  try {
+    const idText = $("fillId").value.trim(), n = $("fillNonce").value.trim(), ch = $("fillChallenge").value.trim();
+    if (!/^\d+$/.test(idText)) throw new Error("Enter the order number.");
+    if (!/^(0x[0-9a-fA-F]+|\d+)$/.test(n) || BigInt(n) >= 1n << 96n) throw new Error("Enter the nonce the miner printed.");
+    if (!ethers.isHexString(ch, 32)) throw new Error("Enter the 32-byte challenge it was mined with.");
+    const id = BigInt(idText), nonce = BigInt(n);
+    const [o, found] = await Promise.all([readOrders.getOrder(id), readOrders.check(id, App.user, ch, nonce)]);
+    if (o.payment === 0n) throw new Error("That order is already closed.");
+    if (Private.on && !(await readOrders.canFill(id, App.user))) throw new Error("That is a private order, and it does not name this wallet as one of its miners.");
+    if (!found.matches) throw new Error(`From this wallet, that nonce gives ${found.mined}, which does not match. Use the wallet that mined it, and the same challenge.`);
+    // While cancelling, no reservation lasts past an hour after the notice: too close to that, a fill is not safe
+    if (o.refundableAt > 0n && !(await readOrders.reserved(id, found.mined)) && State.now + 1200 >= Number(o.refundableAt) + 3600)
+      throw new Error("This order is being cancelled and its customer can take a refund within minutes, so your signature would not be safe to send. Leave this one.");
+    if (!(await readOrders.reserved(id, found.mined))) {
+      await writeOrders().reserve.staticCall(id, ch, nonce);
+      const tx = await sendTx(status, "Reserve", writeOrders().reserve(id, ch, nonce), { order: Number(id), address: found.mined });
+      setStatus(status, "info", "Reserved. Waiting for it to settle before you sign..."); // the signature is public once sent, so the refund must really be blocked
+      await App.provider.waitForTransaction(tx.hash, CONFIG.testChains ? 1 : 3);
+    }
+    const [until, block] = await Promise.all([readOrders.reservedUntil(id), reader.getBlock("latest")]);
+    if (Number(until) - Number(block.timestamp) < 1200) throw new Error("Your reservation has nearly run out, so your signature would not be safe to send. Find another address for this order.");
+    setStatus(status, "info", "Sign to hand the address over, on every chain...");
+    const signature = await App.signer.signTypedData({ name: "B0x Address Launcher", version: "1", verifyingContract: CONFIG.addressLauncher }, { Release: [{ name: "mined", type: "address" }] }, { mined: found.mined });
+    addHistory({ action: "Signed the address over (every chain)", order: Number(id), address: found.mined });
+    await writeOrders().fill.staticCall(id, ch, nonce, o.payment, signature);
+    await sendTx(status, "Fill", writeOrders().fill(id, ch, nonce, o.payment, signature), { order: Number(id), address: found.mined, detail: "paid " + eth(o.payment) });
+    await refresh();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+  btn.disabled = !State.onNetwork;
+}
+
+/* ---------- start ---------- */
+
+App.onConnect = async () => {
+  State.onNetwork = true;
+  if (!$("tkOwner").value) $("tkOwner").value = App.user;
+  if (!ready) return;
+  for (const [id, text] of [["orderBtn", "Place order"], ["fillBtn", "Submit and get paid"]]) { $(id).disabled = false; $(id).textContent = text; }
+  if (typeof Notification !== "undefined" && !/Android|iPhone|iPad/i.test(navigator.userAgent)) { $("notifyRow").classList.remove("hidden"); try { $("notify").checked = localStorage.getItem("b0x.notify") === "1" && Notification.permission === "granted"; } catch {} }
+  State.filter = null; await refresh();
+};
+for (const id of ["front", "end"]) $(id).addEventListener("input", () => { showPattern(); showLock(); });
+for (const id of ["payment", "notice"]) $(id).addEventListener("input", () => { showLock(); showSummary(); });
+for (const id of ["tkName", "tkSymbol", "tkSupply", "tkOwner", "codeHex"]) $(id).addEventListener("input", showSummary);
+$("kind").addEventListener("change", showSummary);
+$("who").addEventListener("change", () => { $("whoPrivate").classList.toggle("hidden", $("who").value !== "private"); showSummary(); });
+$("miners").addEventListener("input", showSummary);
+$("search").addEventListener("input", () => { State.shown = PAGE; draw(); });
+$("sort").addEventListener("change", () => { State.shown = PAGE; draw(); });
+$("notify").addEventListener("change", async () => {
+  if ($("notify").checked && Notification.permission !== "granted") $("notify").checked = (await Notification.requestPermission()) === "granted";
+  try { localStorage.setItem("b0x.notify", $("notify").checked ? "1" : "0"); } catch {}
+});
+showPresets();
+{ // orderWork.html?pattern=c0ffee (from the shop when it has nothing like it) starts the form with that
+  const want = (new URLSearchParams(location.search).get("pattern") || "").toLowerCase().replace(/^0x/, "");
+  if (/^[0-9a-f]{1,40}$/.test(want) && !$("front").value) $("front").value = want;
+}
+$("notice").addEventListener("input", () => { $("notice").dataset.touched = "1"; });
+/** Shows the fields for the chosen kind of contract. Also run on load: a reload keeps the browser's last choice. */
+function showKind() {
+  const k = $("kind").value;
+  for (const [id, key] of [["kindToken", "token"], ["kindCode", "code"], ["kindAny", "any"], ["kindSafe", "safe"]]) $(id).classList.toggle("hidden", k !== key);
+  $("finalNote").classList.toggle("hidden", k === "any" || k === "safe");
+  $("verifyNote").classList.toggle("hidden", k === "safe");
+  showPattern();
+  $("verifyNote").textContent = "After launching, this page publishes your contract's source code so people can read it. " + (k === "token" ? "For a simple token it has everything it needs." : (k === "any" ? "A simple token or proxy needs nothing more. For your own code, k" : "K") + "eep your Standard-JSON input file (your compiler or tool writes it when it builds): the page asks for it.");
+}
+$("kind").addEventListener("change", () => { try { sessionStorage.setItem("b0x.kind", $("kind").value); } catch {} showKind(); });
+/** Puts back the last choice of this visit ("any" once the page knows it is offered), so the list and the fields match */
+function restoreKind() {
+  let k = null; try { k = sessionStorage.getItem("b0x.kind"); } catch {}
+  const option = k && [...$("kind").options].find((o) => o.value === k && !o.classList.contains("hidden"));
+  if (option) $("kind").value = k; else if ($("kind").selectedOptions[0]?.classList.contains("hidden")) $("kind").value = "token";
+  showKind();
+}
+restoreKind(); if ($("codeHex").value.trim()) showPastedCode();
+window.addEventListener("pageshow", () => { restoreKind(); if ($("codeHex").value.trim()) showPastedCode(); }); // back/forward and restored form values
+
+$("codeHex").addEventListener("input", showPastedCode);
+const codeLoader = addArtifactLoader($("codeHex"), () => { showPastedCode(); showSummary(); }, document.querySelector('label[for="codeHex"]'));
+$("orderBtn").addEventListener("click", placeOrder);
+for (const id of ["walletType", "safeOwners", "safeThreshold", "safeKind", "cbOwners", "kernelOwner", "nftToken", "nftId", "nftChain", "nftImpl", "cxDeployer"]) $(id).addEventListener("input", rebuildWallet);
+$("walletType").addEventListener("change", rebuildWallet); $("safeKind").addEventListener("change", rebuildWallet);
+$("fillBtn").addEventListener("click", fillByHand);
+$("moreBtn").addEventListener("click", () => { State.shown += PAGE; draw(); });
+$("useChallenge").addEventListener("click", async () => {
+  try { $("fillChallenge").value = await new ethers.Contract(CONFIG.mining, ["function challengeNumber() view returns (bytes32)"], reader).challengeNumber(); } catch (e) { setStatus($("fillStatus"), "error", errorText(e)); }
+});
+$("minerCommand").textContent = `script/mine_orders.py --rpc-url ${CONFIG.rpc} --orders ${CONFIG.orders || "0x..."} --signer "--keystore FILE --password-file FILE"`;
+addCopy($("minerCommand"), "Copy command");
+const OPEN_ON = [...CHAINS.keys()].filter(ordersOn);
+if (OPEN_ON.length > 1) { $("chainPanel").classList.remove("hidden"); chainPicker($("chain"), OPEN_ON); }
+$("heldLabel").textContent = CURRENCY + " waiting for miners"; $("paidLabel").textContent = CURRENCY + " paid to miners"; $("paymentLabel").textContent = `Payment to the miner (${CURRENCY})`;
+if (!CONFIG.mining) $("useChallenge").parentElement.classList.add("hidden");
+showPattern();
+if (Number(CONFIG.chainId) !== 1) setStatus($("siteNote"), "info", `This is ${NETWORK_NAME}. Nothing here has real value.`);
+if (!ready) { setStatus($("siteNote"), "warn", "Address orders are not live on this site yet."); $("orderList").textContent = ""; }
+else { loadSafe().then(refresh); setInterval(() => { if (!document.hidden && !State.busy && !document.querySelector("#orderList details[open]")) refresh(); }, 30000); }
+</script>
+</body>
+</html>

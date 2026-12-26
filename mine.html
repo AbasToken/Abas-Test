@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x My Addresses</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<script src="orderTemplate.js?v=2135a1f1"></script>
+<script src="solcVersions.js?v=f07b4169"></script>
+<script src="addresses.js?v=f3834b94"></script>
+<script src="wallets.js?v=29ac11e3"></script>
+<script src="verify.js?v=f4beb35f"></script>
+<script src="compile.js?v=804862e7"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab active" aria-current="page">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <div class="tabs subtabs" aria-label="Vanity address mining">
+    <a href="orderWork.html" class="tab">Orders</a>
+    <a href="shop.html" class="tab">Shop</a>
+    <a href="mine.html" class="tab active" aria-current="page">Mine</a>
+  </div>
+  <h1>My addresses</h1>
+  <div class="subtitle">Everything of yours in one place: your orders on every chain, the shop addresses you own, and the contracts you launched.</div>
+  <div class="status" id="siteNote" style="margin:0 0 16px"></div>
+
+  <div class="panel" id="mining">
+    <h2>Mine B0x and addresses: GPU + CPU Desktop Miner</h2>
+    <div class="small-note" style="margin:0 0 10px">Every hash is a try at B0x and at a contract address at once. The miner earns B0x, fills customers' orders (private ones that name you first), finds addresses for you, and keeps special ones to sell in the shop.</div>
+    <a class="maxlink" id="minerDownload" href="downloads/B0xMiner.zip" download style="float:none;margin:0;font-size:13px"><button class="primary" type="button">Download B0x Miner, for Windows and Ubuntu</button></a>
+    <ol class="small-note" style="padding-left:18px;margin:10px 0 0">
+      <li>Unzip it. <b>Windows:</b> install Python from python.org (tick "Add python.exe to PATH"), then double-click <code>run.bat</code>. <b>Ubuntu:</b> run <code>./run.sh</code>.</li>
+      <li>Put a wallet just for mining in <code>B0xToken.conf</code>: <code>minerAddress</code> and <code>privateKey</code>. The chain's addresses are filled in already.</li>
+      <li>It uses NVIDIA, AMD and Intel graphics cards. <code>./run.sh --load 50</code> keeps them half busy.</li>
+      <li>Own FPGAs or a group of miners? Turn on its solo pool (<code>--pool-port 4099</code>); <code>--check-port 4099</code> helps open the port. The protocol is in <code>FPGA-PROTOCOL.md</code>.</li>
+    </ol>
+    <div class="small-note" id="testnetMining"></div>
+  </div>
+
+  <div class="panel" id="browserMining">
+    <h2>Mine B0x and a simple address: CPU Web Miner</h2>
+    <div class="small-note" style="margin:0 0 10px">Your browser mines both at once: every try is an address of yours, so each one is checked against your pattern and against B0x's target. Short patterns take seconds to minutes (up to about 6 characters in seconds, 7 in minutes); B0x works while mining's difficulty is low. What it finds is yours: launch any contract at the address later, and send the B0x solutions from your wallet. Because any contract can go at an address you mined, the key of the wallet that mined it can use it on any chain: launch soon, or burn it on chains you will not use, and keep that key safe. For an address only your exact code can ever use, order it on the Orders page instead. (Vanity wallets are safe either way: their owners are part of the address.) For more, download the miner above: a graphics card is thousands of times faster.</div>
+    <label for="mmKind">What will you mine?</label>
+    <select id="mmKind">
+      <option value="own">My own address: launch any contract there later</option>
+      <option value="wallet" id="mmWalletOpt" class="hidden">A vanity wallet: Safe (multisig), Coinbase Smart Wallet, Kernel, NFT account or CreateX</option>
+    </select>
+    <div id="kindSafe" class="hidden">
+      <label for="walletType">Which wallet</label>
+      <select id="walletType">
+        <option value="safe">Safe: a multisig (also works in Den)</option>
+        <option value="coinbase">Coinbase Smart Wallet</option>
+        <option value="kernel">ZeroDev Kernel: a smart account</option>
+        <option value="nft">NFT account (ERC-6551): a wallet owned by an NFT</option>
+        <option value="createx">CreateX: an address only you can deploy any contract to, later</option>
+      </select>
+      <div id="wSafe">
+        <label for="safeOwners">Owners: their wallets, one per line</label>
+        <textarea id="safeOwners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
+        <div class="split">
+          <div><label for="safeThreshold">Signatures needed</label><input type="text" id="safeThreshold" inputmode="numeric" value="1" autocomplete="off"></div>
+          <div><label for="safeKind">Safe version</label><select id="safeKind"><option value="141l2">Safe 1.4.1 L2: every chain, Ethereum included (recommended)</option><option value="141">Safe 1.4.1: Ethereum only, a little less gas per transaction</option><option value="130l2">Safe 1.3.0 L2: every chain, older version</option><option value="130">Safe 1.3.0: Ethereum only, older version</option></select></div>
+        </div>
+        <div class="small-note">A standard Safe (safe.global), made by Safe's own factory, which is at the same address on every chain that has it: so is your Safe's address. Its owners, threshold and version are part of the address, so they must be final. The L2 version works on every chain, Ethereum included, so it gives one address everywhere; the other only saves a little gas per transaction on Ethereum. It works in the Safe app and Den like any other Safe.</div>
+      </div>
+      <div id="wCoinbase" class="hidden">
+        <label for="cbOwners">Owners: their wallets, one per line</label>
+        <textarea id="cbOwners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
+        <div class="small-note">A Coinbase Smart Wallet made by Coinbase's own factory, with these wallets as its owners: any one of them can use it, and they can add more owners later, passkeys included. The first owners are part of the address, so they must be final.</div>
+      </div>
+      <div id="wKernel" class="hidden">
+        <label for="kernelOwner">Owner: the wallet that signs for it</label>
+        <input type="text" id="kernelOwner" placeholder="0x..." spellcheck="false" autocomplete="off">
+        <div class="small-note">A ZeroDev Kernel 3.1 smart account, made by ZeroDev's own factory, with ZeroDev's standard signer check: the same account ZeroDev's tools make for this owner. The owner is part of the address.</div>
+      </div>
+      <div id="wNft" class="hidden">
+        <div class="split">
+          <div><label for="nftToken">NFT contract</label><input type="text" id="nftToken" placeholder="0x..." spellcheck="false" autocomplete="off"></div>
+          <div><label for="nftId">Token ID</label><input type="text" id="nftId" inputmode="numeric" placeholder="42" autocomplete="off"></div>
+        </div>
+        <div class="split">
+          <div><label for="nftChain">The NFT's chain ID</label><input type="text" id="nftChain" inputmode="numeric" autocomplete="off"></div>
+          <div><label for="nftImpl">Account code (optional)</label><input type="text" id="nftImpl" placeholder="Tokenbound AccountV3" spellcheck="false" autocomplete="off"></div>
+        </div>
+        <div class="small-note">An ERC-6551 account: a wallet that belongs to one NFT, so whoever holds the NFT controls it, and it moves with the NFT when it is sold. Made by the standard ERC-6551 registry, using Tokenbound's AccountV3 unless you name other account code. It works at once, with no setup.</div>
+      </div>
+      <div id="wCreatex" class="hidden">
+        <label for="cxDeployer">The wallet that will deploy there</label>
+        <input type="text" id="cxDeployer" placeholder="0x..." spellcheck="false" autocomplete="off">
+        <div class="small-note">An address on CreateX (the public deployer at 0xba5Ed...ba5Ed on most chains) where only this wallet can ever deploy, and it can deploy any contract you like there later, on any chain. Good for a vanity address before the contract is written.</div>
+      </div>
+      <div class="small-note" id="walletWork"></div>
+    </div>
+    <div class="split">
+      <div><label for="bmFront">Address starts with (optional)</label><input type="text" id="bmFront" placeholder="for example c0ffee" autocomplete="off" spellcheck="false" maxlength="42"></div>
+      <div><label for="bmEnd">Ends with (optional)</label><input type="text" id="bmEnd" placeholder="for example b0c" autocomplete="off" spellcheck="false" maxlength="40"></div>
+    </div>
+    <div class="split">
+      <div><label for="bxCount">B0x Solutions to Find (0 for none)</label><input type="text" id="bxCount" inputmode="numeric" value="5" autocomplete="off"></div>
+      <div><label for="bmCores">Processor cores to use</label><select id="bmCores"></select></div>
+    </div>
+    <div class="summary" id="bxStats">
+      <div class="row"><span class="label">B0x Solutions Total Solved:</span><span class="value" id="bxSolved">0</span></div>
+      <div class="row"><span class="label">Est. Time to Solve:</span><span class="value" id="bxEta">-</span></div>
+    </div>
+    <div class="small-note" id="bmEstimate"></div>
+    <div id="mmEffortBox" class="hidden" style="margin:10px 0">
+      <div style="display:flex;justify-content:space-between;font-size:13px"><span>Effort</span><span id="mmEffortPct">0%</span></div>
+      <div style="height:12px;border-radius:6px;background:var(--line, #2a2f3a);overflow:hidden"><div id="mmEffortBar" style="height:100%;width:0%;background:var(--accent, #4c8dff);transition:width .4s"></div></div>
+      <div class="small-note" id="mmEffortText" style="margin-top:4px"></div>
+    </div>
+    <div id="bxEstimate" class="summary"></div>
+    <button class="primary" id="bmStart" type="button" disabled>Connect wallet to mine</button>
+    <button class="primary hidden" id="bxSubmit" type="button" style="margin-top:8px">Send B0x solutions</button>
+    <div class="status" id="bmStatus"></div>
+    <div id="bmFinds"></div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="secondary small hidden" id="bmDownload" type="button">Download my finds</button>
+      <button class="secondary small" id="bmImport" type="button">Add finds from the miner (my-finds.jsonl)</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Wallet</h2>
+    <div id="walletDisconnected"><button class="primary" id="connectBtn">Connect Wallet</button>
+      <div class="small-note">Or look up any wallet without connecting:</div>
+      <input type="text" id="lookup" aria-label="A wallet address to look up" placeholder="0x... a wallet address" autocomplete="off" spellcheck="false" style="margin-top:6px">
+    </div>
+    <div id="walletConnected" class="hidden">
+      <div class="row"><span class="label">Address</span><span class="value" id="walletAddress">-</span></div>
+      <div class="row"><span class="label">Network</span><span class="value" id="networkStatus">-</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Orders</h2>
+    <div class="status" id="ordersStatus"></div>
+    <div id="orders"><div class="small-note">Connect a wallet, or type one above.</div></div>
+  </div>
+
+  <div class="panel hidden" id="findsPanel">
+    <h2>Found by you, as a miner</h2>
+    <div class="small-note" id="findsSum" style="margin:0 0 8px"></div>
+    <div id="finds"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Shop addresses</h2>
+    <div class="status" id="shopStatus"></div>
+    <div id="shops"><div class="small-note">Connect a wallet, or type one above.</div></div>
+    <button class="secondary small hidden" id="allShopsBtn" style="margin-top:10px">Look in the shop of every chain</button>
+  </div>
+
+  <div class="panel">
+    <h2>Launched from this browser</h2>
+    <div id="launches"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Order code saved in this browser</h2>
+    <div class="small-note" style="margin:0 0 8px">An order for exact code needs that code to launch. This browser keeps a copy; download one to keep it safe elsewhere too.</div>
+    <div id="saved"></div>
+  </div>
+</div>
+<script>
+"use strict";
+const ORDERS_ABI = ["function orderCount() view returns (uint256)", `function getOrder(uint256) view returns (${ORDER_TUPLE})`, `function getFill(uint256) view returns (${FILL_TUPLE})`];
+const SHOP_ABI = ["function count() view returns (uint256)", "function list(uint256,uint256) view returns (tuple(address mined, address holder, address miner, uint256 price)[])"];
+const MAX_ORDERS = 500; // newest first, per chain
+const providerFor = (id) => (Number(id) === Number(CONFIG.chainId) ? reader : rpcProvider(id));
+const nameOf = (id) => CHAINS.get(Number(id))?.[0] || "chain " + id;
+const explorerOf = (id) => (Number(id) === Number(CONFIG.chainId) ? EXPLORER : CHAINS.get(Number(id))?.[3] || "");
+const State = { who: null, finds: [] };
+const pageLink = (text, href) => { const a = el("a", "", text); a.href = href; a.style.color = "var(--accent)"; return a; };
+const outLink = (id, address, text) => { const base = explorerOf(id); if (!base) return el("span", "addr", text); const a = el("a", "addr", text); a.href = base + "/address/" + address; a.target = "_blank"; a.rel = "noopener"; a.style.color = "inherit"; return a; };
+const STATE_TEXT = { open: "Miners searching", cancelling: "Being cancelled", filled: "Found: ready to launch", launched: "Launched", refunded: "Cancelled" };
+
+/** Every chain this site takes orders on */
+const orderChains = () => [...new Set([Number(HOME.chainId), ...Object.keys(HOME.chains || {}).map(Number)])].filter((id) => ordersOn(id) && CHAINS.has(id));
+
+/* ---------- orders ---------- */
+
+async function showOrders() {
+  const box = $("orders"), status = $("ordersStatus"); box.textContent = ""; clearStatus(status); State.finds = [];
+  setStatus(status, "info", "Looking through the orders on " + orderChains().map(nameOf).join(", ") + "...");
+  const rows = [];
+  await Promise.all(orderChains().map(async (id) => {
+    try {
+      const p = providerFor(id), orders = new ethers.Contract(ordersOn(id), ORDERS_ABI, p), count = Number(await orders.orderCount());
+      const ids = Array.from({ length: Math.min(count, MAX_ORDERS) }, (_, i) => count - 1 - i);
+      const all = await batchRead(p, ids.map((n) => [orders, "getOrder", n])), mineIds = ids.filter((n, i) => all[i] && same(all[i].customer, State.who));
+      // Orders this wallet found as a miner: the salt starts with the miner's address
+      const closed = ids.filter((n, i) => all[i] && all[i].payment === 0n), closedFills = await batchRead(p, closed.map((n) => [orders, "getFill", n]));
+      closed.forEach((n, k) => { const f = closedFills[k]; if (f && BigInt(f.mined) !== 0n && same(f.signature.length === 42 ? f.signature : f.salt.slice(0, 42), State.who)) State.finds.push({ chain: id, id: n, mined: f.mined, paid: f.payment }); });
+      const fills = await batchRead(p, mineIds.map((n) => [orders, "getFill", n]));
+      await Promise.all(mineIds.map(async (n, k) => {
+        const o = all[ids.indexOf(n)], f = o.payment > 0n ? null : fills[k], mined = f && BigInt(f.mined) !== 0n ? f.mined : null;
+        const live = mined && (await p.getCode(mined)) !== "0x";
+        const state = o.payment > 0n ? (o.refundableAt > 0n ? "cancelling" : "open") : mined ? (live ? "launched" : "filled") : "refunded";
+        rows.push({ chain: id, id: n, state, mask: o.mask, pattern: o.pattern, mined, paid: f ? f.payment : o.payment });
+      }));
+    } catch (e) { rows.push({ chain: id, error: errorText(e) }); }
+  }));
+  clearStatus(status); showFinds();
+  const errors = rows.filter((r) => r.error), mine = rows.filter((r) => !r.error).sort((a, b) => (a.state === "filled" ? -1 : 0) - (b.state === "filled" ? -1 : 0) || a.chain - b.chain || b.id - a.id);
+  if (errors.length) setStatus(status, "warn", errors.map((r) => `Could not read ${nameOf(r.chain)}: ${r.error}`).join(" "));
+  if (!mine.length) { const n = el("div", "small-note", "No orders from this wallet. "); n.append(pageLink("Place one", "orderWork.html")); box.append(n); return; }
+  const ready = mine.filter((r) => r.state === "filled");
+  if (ready.length) setStatus(status, "success", `${ready.length === 1 ? "One order is" : ready.length + " orders are"} found and ready for you to launch.`);
+  for (const r of mine) {
+    const c = el("div", "order"), head = el("div", "head"), title = el("strong", "", `Order ${r.id}`);
+    title.append(el("span", "tag " + r.state, STATE_TEXT[r.state])); head.append(title, el("span", "small-note", nameOf(r.chain))); c.append(head);
+    const pat = el("div", "pattern"); pat.append(r.mined ? outLink(r.chain, r.mined, r.mined) : patternNode(r.mask, r.pattern)); c.append(pat);
+    const go = el("div", "small-note");
+    go.append(pageLink(r.state === "filled" ? "Launch it" : "Open the order", `orderWork.html?chain=${r.chain}&order=${r.id}`));
+    if (r.mined) go.append(" · ", pageLink("Use it on another chain", `elsewhere.html?from=${r.chain}&order=${r.id}`));
+    c.append(go); box.append(c);
+  }
+}
+
+/** What this wallet earned finding addresses for other people's orders */
+function showFinds() {
+  const panel = $("findsPanel"), box = $("finds"); box.textContent = ""; panel.classList.toggle("hidden", !State.finds.length);
+  if (!State.finds.length) return;
+  const byChain = new Map(); for (const f of State.finds) byChain.set(f.chain, (byChain.get(f.chain) || 0n) + f.paid);
+  $("findsSum").textContent = `${plural(State.finds.length, "order")} found, paid ` + [...byChain].map(([id, wei]) => `${ethers.formatEther(wei)} ${CHAINS.get(id)?.[2] || "ETH"} on ${nameOf(id)}`).join(", ") + ".";
+  for (const f of State.finds.sort((a, b) => a.chain - b.chain || b.id - a.id)) {
+    const r = el("div", "row"), v = el("span", "value"); v.append(outLink(f.chain, f.mined, short(f.mined)));
+    r.append(el("span", "label", `Order ${f.id} on ${nameOf(f.chain)} · ${ethers.formatEther(f.paid)} ${CHAINS.get(f.chain)?.[2] || "ETH"}`), v); box.append(r);
+  }
+}
+
+/* ---------- shop addresses ---------- */
+
+/** Shops to look in by default: chains this site uses, plus any you launched or looked at before */
+function defaultShopChains() {
+  const ids = new Set([Number(CONFIG.chainId), ...orderChains()]);
+  for (const r of launchRecords()) ids.add(r.chain);
+  return [...ids].filter((id) => CHAINS.has(id));
+}
+
+async function showShops(ids) {
+  const box = $("shops"), status = $("shopStatus"); box.textContent = ""; clearStatus(status);
+  const found = [], none = []; let done = 0;
+  const one = async (id) => {
+    try {
+      const p = providerFor(id), at = shopOn(id);
+      const code = await Promise.race([p.getCode(at), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 8000))]);
+      if (code === "0x") { none.push(id); return; }
+      const shop = new ethers.Contract(at, SHOP_ABI, p), count = Number(await shop.count());
+      for (let i = 0; i < count; i += 200) for (const x of await shop.list(i, 200)) if (same(x.holder, State.who)) found.push({ chain: id, ...x });
+    } catch { none.push(id); }
+    setStatus(status, "info", `Looked in ${++done} of ${ids.length} shops...`);
+  };
+  for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(one));
+  clearStatus(status);
+  if (!found.length) { const n = el("div", "small-note", `No shop addresses owned by this wallet in ${ids.length === 1 ? nameOf(ids[0]) + "'s shop" : ids.length + " shops"}. `); n.append(pageLink("Browse the shop", "shop.html")); box.append(n); }
+  for (const x of found) {
+    const c = el("div", "order"), head = el("div", "head");
+    head.append(el("strong", "", x.price > 0n ? "For sale at " + ethers.formatEther(x.price) : "Yours, not for sale"), el("span", "small-note", nameOf(x.chain))); c.append(head);
+    const pat = el("div", "pattern"); pat.append(outLink(x.chain, x.mined, x.mined)); c.append(pat);
+    const go = el("div", "small-note"); go.append(pageLink("Launch a contract or change the price", `shop.html?chain=${x.chain}&address=${x.mined}`)); c.append(go);
+    box.append(c);
+  }
+  $("allShopsBtn").classList.remove("hidden");
+}
+
+/* ---------- this browser ---------- */
+
+/** Every launch this browser remembers, on any chain: { chain, address, label, any, code } */
+function launchRecords() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i), m = k && k.match(/^b0x\.launch\.(\d+)\.(0x[0-9a-f]{40})$/);
+      if (m) try { out.push({ chain: Number(m[1]), address: ethers.getAddress(m[2]), ...JSON.parse(localStorage.getItem(k)) }); } catch {}
+    }
+  } catch {}
+  return out.sort((a, b) => a.chain - b.chain);
+}
+
+async function showLaunches() {
+  const box = $("launches"), list = launchRecords(); box.textContent = "";
+  if (!list.length) return box.append(el("div", "small-note", "Nothing launched from this browser yet."));
+  for (const r of list) {
+    const c = el("div", "order"), head = el("div", "head");
+    head.append(el("strong", "", r.label || "A contract"), el("span", "small-note", nameOf(r.chain))); c.append(head);
+    const pat = el("div", "pattern"); pat.append(outLink(r.chain, r.address, r.address)); c.append(pat); box.append(c);
+    if (r.chain === Number(CONFIG.chainId)) {
+      const dl = el("button", "secondary small", "Download its backup"); dl.type = "button"; dl.addEventListener("click", () => downloadLaunch(r.address)); c.append(dl);
+      c.append(verifyBox(r.address)); continue; // publish its source right here
+    }
+    const src = el("div", "small-note", "Checking its source..."); c.append(src);
+    (async () => {
+      try {
+        const j = await (await fetch(`${SOURCIFY}/v2/contract/${r.chain}/${r.address}`)).json();
+        src.textContent = j.match ? "Source published on Sourcify. " : "Source not published yet. ";
+        src.append(j.match ? pageLink("See it", `https://repo.sourcify.dev/${r.chain}/${r.address}`) : pageLink(`Publish it on ${nameOf(r.chain)}`, `mine.html?chain=${r.chain}`));
+      } catch { src.textContent = "Could not reach Sourcify to check the source."; src.append(" ", pageLink(`Open on ${nameOf(r.chain)}`, `mine.html?chain=${r.chain}`)); }
+    })();
+  }
+}
+
+function showSaved() {
+  const box = $("saved"); box.textContent = ""; let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i), m = k && k.match(/^b0x\.order\.(\d+)\.(0x[0-9a-f]{64})$/); if (!m) continue;
+      let s; try { s = JSON.parse(localStorage.getItem(k)); } catch { continue; }
+      n++; const row = el("div", "row"), b = el("button", "secondary small", "Download");
+      b.addEventListener("click", () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ note: "Keep this file. You need it to launch at your ordered address.", label: s.label, codeHash: m[2], code: s.code }, null, 1)], { type: "application/json" })); a.download = `B0x-order-code_${String(s.label || "contract").replace(/[^A-Za-z0-9.]+/g, "-").slice(0, 40)}_${m[2].slice(2, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+      row.append(el("span", "label", `${s.label || "Contract"} · code ${m[2].slice(0, 10)}...`), b); box.append(row);
+    }
+  } catch {}
+  if (!n) box.append(el("div", "small-note", "No order code saved in this browser."));
+}
+
+/* ---------- mining a simple address in the browser ---------- */
+
+const findsKey = () => "b0x.myFinds." + CONFIG.chainId;
+const myFinds = () => { try { return JSON.parse(localStorage.getItem(findsKey()) || "[]"); } catch { return []; } };
+const saveFinds = (list) => { try { localStorage.setItem(findsKey(), JSON.stringify(list)); } catch {} };
+
+/** The pattern typed, as 20-byte mask and pattern; { none: true } if nothing is typed (B0x only), or an error */
+function bmPattern() {
+  const front = $("bmFront").value.trim().toLowerCase().replace(/^0x/, ""), end = $("bmEnd").value.trim().toLowerCase();
+  if (!/^[0-9a-f]*$/.test(front + end)) return { error: "Only 0-9 and a-f can appear in an address." };
+  if (!front && !end) return { none: true, mask: new Uint8Array(20), pattern: new Uint8Array(20), chars: 0 };
+  if (front.length + end.length > 40) return { error: "An address has only 40 characters." };
+  const free = 40 - front.length - end.length;
+  return { mask: ethers.getBytes("0x" + "f".repeat(front.length) + "0".repeat(free) + "f".repeat(end.length)), pattern: ethers.getBytes("0x" + front + "0".repeat(free) + end), chars: front.length + end.length };
+}
+
+function bmEstimate() {
+  const p = bmPattern(), box = $("bmEstimate");
+  if (p.error) { box.textContent = p.error; box.style.color = "var(--red)"; return; }
+  box.style.color = "";
+  if (p.none) { box.textContent = "No address pattern: it mines B0x only. Type how an address should start or end to look for one too."; return; }
+  const w = mmWallet() ? Wallet.cur.weight || 1 : 1, rate = MM.rate || 3e5 * Number($("bmCores").value), secs = (16 ** p.chars * w) / rate;
+  box.textContent = `${mmWallet() ? "Your wallet's address" : "Your address"}: ${p.chars} characters, about ${span(secs)} here` + (secs > 1800 ? ". Too slow for a browser: use the download above." : ".");
+}
+
+/* ---------- vanity wallets in the web miner (wallets.js builds the recipe; the worker hashes it) ---------- */
+const Wallet = { here: {}, cur: { error: "Fill in the wallet's details." }, seq: 0 };
+const WALLET_PANELS = { safe: "wSafe", coinbase: "wCoinbase", kernel: "wKernel", nft: "wNft", createx: "wCreatex" };
+const mmWallet = () => $("mmKind").value === "wallet";
+function walletForm() {
+  return { owners: $(Wallet.type === "coinbase" ? "cbOwners" : "safeOwners").value, threshold: $("safeThreshold").value, version: $("safeKind").value,
+    owner: $("kernelOwner").value, token: $("nftToken").value, tokenId: $("nftId").value, chainId: $("nftChain").value, impl: $("nftImpl").value, deployer: $("cxDeployer").value };
+}
+async function rebuildWallet() {
+  const t = Wallet.type = $("walletType").value, seq = ++Wallet.seq;
+  for (const [k, id] of Object.entries(WALLET_PANELS)) $(id).classList.toggle("hidden", k !== t);
+  let r;
+  if (!Wallet.here[t]) r = { error: `${WALLETS[t].name} is not on ${CHAIN_NAME}.` };
+  else try { r = await WALLETS[t].build(walletForm(), reader); } catch (e) { r = { error: "Could not read the wallet's factory: " + errorText(e) }; }
+  if (seq !== Wallet.seq) return;
+  Wallet.cur = r;
+  $("walletWork").textContent = r.weight ? `${r.label}. Each try takes ${r.weight} hashes (your own address takes 1), so the same pattern takes about ${r.weight} times as long; B0x is as easy as ever per hash, as mining weighs it.` : (r.error || "");
+  bmEstimate();
+}
+function showKindMM() {
+  $("kindSafe").classList.toggle("hidden", !mmWallet());
+  if (mmWallet() && !Wallet.type) rebuildWallet(); else bmEstimate();
+}
+async function loadWallets() { // where mining takes recipe solutions and the factories are on this chain
+  try {
+    if (!CONFIG.recipes || !CONFIG.mining) return;
+    Wallet.here = await walletsHere(reader);
+    if (!Object.values(Wallet.here).some(Boolean)) return;
+    for (const o of $("walletType").options) o.hidden = o.disabled = !Wallet.here[o.value];
+    if (!Wallet.here[$("walletType").value]) $("walletType").value = Object.keys(WALLETS).find((k) => Wallet.here[k]);
+    if (!$("nftChain").value) $("nftChain").value = String(Number(CONFIG.chainId));
+    $("mmWalletOpt").classList.remove("hidden");
+  } catch {}
+}
+/** A recipe's fields, as the worker takes them */
+function recipeFields(raw) {
+  const [f] = WALLET_CODER.decode([RECIPE_TUPLE], raw), b = (x) => ethers.getBytes(x);
+  return { flags: Number(f[0]), factory: b(f[1]), codeHash: b(f[2]), a: b(f[3]), b: b(f[4]), c: b(f[5]), d: b(f[6]), prefixBytes: Number(f[7]), prefix: b(f[8]), hash: b(ethers.keccak256(raw)) };
+}
+/** One recipe attempt with ethers' own keccak, exactly as B0xRecipes: every find is checked this way before it is kept */
+function recipeAttempt(rf, challenge, miner, counter) {
+  const k = ethers.keccak256, cat = ethers.concat;
+  let n = ethers.getBytes(k(cat([challenge, miner, rf.hash, ethers.zeroPadValue(counter, 12)])));
+  n = Uint8Array.from(n, (x, j) => (j < rf.prefixBytes ? rf.prefix[j] : x));
+  const salt = rf.flags & 1 ? k(cat([rf.a, n, rf.b])) : ethers.hexlify(n), h = rf.flags & 2 ? k(cat([rf.c, n, rf.d])) : ethers.hexlify(rf.codeHash);
+  let full = k(cat(["0xff", rf.factory, salt, h]));
+  if (rf.flags & 4) full = k(cat(["0xd694", "0x" + full.slice(26), "0x01"]));
+  const address = ethers.getAddress("0x" + full.slice(26)), digest = BigInt("0x" + full.slice(26) + full.slice(2, 26));
+  return { n: ethers.hexlify(n), address, digest };
+}
+
+/* ---------- one run of the browser miner: the address pattern and B0x together ---------- */
+
+/** Where each core stopped, per chain, wallet and challenge, so a new run goes on from there and never repeats a try.
+ *  (Each core has its own random 4-byte prefix too. A new challenge changes every address, so it starts afresh.) */
+const spotsKey = (user) => `b0x.mineSpots.${CONFIG.chainId}.${user.toLowerCase()}`;
+function loadSpots(user, challenge) {
+  try { const x = JSON.parse(localStorage.getItem(spotsKey(user)) || "null"); return x && x.challenge === challenge ? x.spots : []; } catch { return []; }
+}
+function saveSpots(run) {
+  try { localStorage.setItem(spotsKey(run.user), JSON.stringify({ challenge: run.where || run.challenge, spots: run.spots })); } catch {}
+}
+
+/** The effort bar: tries done against the tries this run is expected to need (100% = the average; luck can go past it) */
+function mmEffort() {
+  const run = MM.run; if (!run || !run.expect) return;
+  const pct = (100 * MM.hashes) / run.expect, el2 = $("mmEffortBar");
+  $("mmEffortBox").classList.remove("hidden");
+  el2.style.width = Math.min(100, pct).toFixed(1) + "%";
+  el2.style.background = pct > 100 ? "var(--amber)" : "var(--accent)";   // amber past the average
+  $("mmEffortPct").textContent = pct.toFixed(pct < 10 ? 1 : 0) + "%";
+  const elapsed = (Date.now() - MM.started) / 1000, total = MM.rate ? run.expect / MM.rate : 0;
+  $("mmEffortText").textContent = total ? `${span(elapsed)} of about ${span(total)} expected` + (pct > 100 ? ": past the average, which happens with some bad luck. It keeps going until it finds them." : ".") : "";
+}
+
+const MM = { workers: [], run: null, hashes: 0, started: 0, rate: 0 };
+
+function mmStop(say, cls = "info") {
+  setTimeout(bxStats, 0);
+  if (MM.run?.spots) { mmEffort(); saveSpots(MM.run); }
+  for (const w of MM.workers) w.terminate();
+  MM.workers = []; MM.run = null; $("bmStart").textContent = "Start mining"; $("bmStart").disabled = !App.user;
+  if (say) setStatus($("bmStatus"), cls, say);
+}
+const bxStop = (say) => mmStop(say);
+
+async function bmStart() {
+  if (MM.run) return mmStop("Stopped. " + bxFoundText());
+  const p = bmPattern(), status = $("bmStatus");
+  if (p.error) return setStatus(status, "error", p.error);
+  if (!CONFIG.mining || !CONFIG.addressLauncher) return setStatus(status, "error", "Mining is not live on this site yet.");
+  try {
+    setStatus(status, "info", "Getting the current challenge...");
+    const st = await bxState();
+    const wantB0x = st.open && bxWant() > BX.solutions.length;
+    let wallet = null;
+    if (mmWallet()) {
+      if (Wallet.cur.error || !Wallet.cur.recipe) return setStatus(status, "error", Wallet.cur.error || "Fill in the wallet's details.");
+      if (Wallet.cur.backup?.deployer && !same(Wallet.cur.backup.deployer, App.user)) return setStatus(status, "error", "A CreateX address is for the wallet that will deploy there: put your connected wallet as the deployer.");
+      wallet = { recipe: Wallet.cur.recipe, rf: recipeFields(Wallet.cur.recipe), weight: Wallet.cur.weight, extra: Wallet.cur.extra, label: Wallet.cur.label, hash: Wallet.cur.hash };
+    }
+    if (wantB0x && BX.solutions.length && (BX.recipe || null) !== (wallet?.recipe || null))
+      return setStatus(status, "error", `Send your ${plural(BX.solutions.length, "unsent B0x solution")} first (they are for ${BX.recipe ? "another wallet" : "your own address"}), or set B0x Solutions to Find to 0.`);
+    if (p.none && !wantB0x) return setStatus(status, "error", st.open ? "Type how an address should start or end, or how many B0x solutions to find." : "Mining B0x is not open yet: type how an address should start or end to look for one.");
+    if (BX.challenge && BX.challenge !== st.challenge) { BX.solutions = []; $("bxSubmit").classList.add("hidden"); } // solutions for an older challenge are worthless (address finds stay: they work with any)
+    BX.challenge = st.challenge; bxStats();   // saves (or deletes) the kept solutions for this challenge
+    const launcher = new ethers.Contract(CONFIG.addressLauncher, ["function deployerOf(address,bytes32) view returns (address)", "function LOADER_HASH() view returns (bytes32)"], reader);
+    const [deployer, loader] = await Promise.all([launcher.deployerOf(App.user, st.challenge), launcher.LOADER_HASH()]);
+    // The message mining hashes for your own addresses (solutionDigest with a job of 0): its first 20 bytes are an address of yours
+    const template = new Uint8Array(85); template[0] = 0xff; template.set(ethers.getBytes(deployer), 1); template.set(ethers.getBytes(App.user), 21); template.set(ethers.getBytes(loader), 53);
+    const run = MM.run = { challenge: st.challenge, loader, deployer, template, target: st.target, user: App.user, pattern: !p.none, b0x: wantB0x, addressFound: false, wallet };
+    if (wallet && wantB0x) BX.recipe = wallet.recipe; else if (wantB0x) BX.recipe = null;
+    // the work expected: the longer of the address (16 per character) and the B0x solutions still wanted
+    const perSolution = Number((2n ** 256n) / (st.target + 1n)), w = wallet ? wallet.weight : 1;   // hashes (permutations), as mining weighs them
+    run.expect = Math.max(p.none ? 0 : 16 ** p.chars * w, wantB0x ? perSolution * (bxWant() - BX.solutions.length) : 0);
+    $("mmEffortBar").style.width = "0%"; $("mmEffortPct").textContent = "0%"; $("mmEffortText").textContent = "";
+    // a recipe attempt counts when digest / weight < target: the worker compares with target x weight
+    const MAXT = (1n << 256n) - 1n, tgt = wallet ? (st.target * BigInt(wallet.weight) > MAXT ? MAXT : st.target * BigInt(wallet.weight)) : st.target;
+    const top = tgt >> 192n, targetTop = wantB0x ? [Number(top >> 32n), Number(top & 0xffffffffn)] : undefined;
+    MM.hashes = 0; MM.started = Date.now(); $("bmStart").textContent = "Stop";
+    const where = st.challenge + (wallet ? wallet.hash.slice(2) : ""); run.where = where;   // a wallet's tries are its own
+    const n = Number($("bmCores").value), saved = loadSpots(App.user, where);
+    run.spots = [];
+    for (let i = 0; i < n; i++) {
+      // go on where a core of an earlier run stopped, or take a new random prefix
+      const spot = saved[i] || { prefix: ethers.hexlify(ethers.randomBytes(4)), hi: 0, counter: 0 };
+      run.spots.push(spot);
+      const w = new Worker("mineworker.js?v=5");
+      w.onmessage = (e) => {
+        if (MM.run !== run) return;
+        if (e.data.hashes) {
+          MM.hashes += e.data.hashes; MM.rate = MM.hashes / ((Date.now() - MM.started) / 1000);
+          if (e.data.pos) { spot.hi = e.data.pos[0]; spot.counter = e.data.pos[1]; if (Date.now() - (run.savedAt || 0) > 2000) { run.savedAt = Date.now(); saveSpots(run); } }
+          mmProgress(); mmEffort();
+        }
+        if (e.data.found) (run.wallet ? walletFound : bmFound)(run, e.data.found);
+        if (e.data.solution) bxSolution(run, e.data.solution.nonce || e.data.solution.counter);
+      };
+      w.postMessage(wallet ? { recipe: wallet.rf, challenge: ethers.getBytes(st.challenge), miner: ethers.getBytes(App.user), prefix: ethers.getBytes(spot.prefix), mask: p.mask, pattern: p.pattern, start: spot.counter, hiStart: spot.hi, targetTop }
+        : { template, prefix: ethers.getBytes(spot.prefix), mask: p.mask, pattern: p.pattern, start: spot.counter, hiStart: spot.hi, targetTop });
+      MM.workers.push(w);
+    }
+    mmProgress();
+  } catch (e) { mmStop(); setStatus(status, "error", errorText(e)); }
+}
+const bxStart = bmStart;
+
+/** Stops once everything asked for is found */
+function mmCheckDone(run) {
+  const b0xDone = !run.b0x || BX.solutions.length >= bxWant(), addrDone = !run.pattern || run.addressFound;
+  if (b0xDone && addrDone) mmStop([run.addressFound ? `Found your address ${run.addressFound}: ${run.wallet ? "deploy your wallet there below." : "launch a contract there below."}` : "", bxFoundText()].filter(Boolean).join(" "), "success");
+  else mmProgress();
+}
+
+/** Unsent B0x solutions are kept in this browser (per chain and wallet, with their challenge), so a reload keeps them.
+ *  They count only while the challenge is the same. Address finds are kept already (myFinds). */
+const solKey = (user) => `b0x.mineSolutions.${CONFIG.chainId}.${user.toLowerCase()}`;
+function saveSolutions() {
+  const user = MM.run?.user || App.user; if (!user || !BX.challenge) return;
+  try {
+    if (BX.solutions.length) localStorage.setItem(solKey(user), JSON.stringify({ challenge: BX.challenge, recipe: BX.recipe || null, solutions: BX.solutions.map((x) => ({ nonce: x.nonce, digest: x.digest.toString() })) }));
+    else localStorage.removeItem(solKey(user));
+  } catch {}
+}
+async function restoreSolutions() {
+  if (!App.user || !CONFIG.mining || BX.solutions.length) return;
+  let saved; try { saved = JSON.parse(localStorage.getItem(solKey(App.user)) || "null"); } catch {}
+  if (!saved?.solutions?.length) return;
+  try {
+    const st = await bxState();
+    if (st.challenge !== saved.challenge) {
+      localStorage.removeItem(solKey(App.user));
+      return setStatus($("bmStatus"), "warn", `Your ${plural(saved.solutions.length, "unsent B0x solution")} from before no longer count: someone mined since, so the challenge changed. New ones are just as easy.`);
+    }
+    BX.challenge = saved.challenge; BX.recipe = saved.recipe || null;
+    BX.solutions = saved.solutions.map((x) => ({ nonce: x.nonce, digest: BigInt(x.digest) }));
+    $("bxSubmit").classList.remove("hidden"); bxStats();
+    setStatus($("bmStatus"), "info", `${plural(BX.solutions.length, "B0x solution")} from before ${BX.solutions.length > 1 ? "are" : "is"} still ready to send.`);
+  } catch {}
+}
+
+/** "Total Solved" and "Est. Time to Solve" for the B0x solutions still wanted, at the measured speed (or a typical one) */
+function bxStats() {
+  saveSolutions();
+  const want = bxWant(), got = Math.min(BX.solutions.length, want || BX.solutions.length);
+  $("bxSolved").textContent = want ? `${got} of ${want}` : String(BX.solutions.length);
+  const target = MM.run?.target ?? BX.state?.target;
+  if (!want) { $("bxEta").textContent = "no B0x solutions asked for"; return; }
+  if (BX.state && !BX.state.open) { $("bxEta").textContent = "mining is not open yet"; return; }
+  if (!target) { $("bxEta").textContent = "-"; return; }
+  const left = Math.max(0, want - got);
+  if (!left) { $("bxEta").textContent = "done"; return; }
+  const per = Number((2n ** 256n) / (target + 1n)), rate = MM.rate || 3e5 * Number($("bmCores").value);
+  $("bxEta").textContent = `about ${span((per / rate) * left)} for ${plural(left, "more solution")}` + (MM.rate ? "" : " (a typical speed: it measures yours once it starts)");
+}
+
+function mmProgress() {
+  bxStats();
+  const run = MM.run; if (!run) return;
+  const parts = [`Mining with ${plural(MM.workers.length, "core")}: ${(MM.rate / 1e6).toFixed(2)} million tries a second.`];
+  if (run.pattern) parts.push(run.addressFound ? `Address found: ${run.addressFound}.` : "Looking for your address.");
+  if (run.b0x) parts.push(`B0x: ${Math.min(BX.solutions.length, bxWant())} of ${bxWant()} solutions found.`);
+  setStatus($("bmStatus"), "info", parts.join(" "));
+}
+
+/** A vanity wallet find: checked with ethers' own keccak, kept with everything deploying it needs (its N, on any chain) */
+function walletFound(run, f) {
+  if (run.addressFound) return;
+  const x = recipeAttempt(run.wallet.rf, run.challenge, run.user, f.counter);
+  if (!same(x.address, f.address)) return;
+  const row = { address: x.address, wallet: true, label: run.wallet.label, recipe: run.wallet.recipe, extra: run.wallet.extra, n: x.n, counter: f.counter, challenge: run.challenge, miner: run.user, chainId: Number(CONFIG.chainId), at: Date.now() };
+  saveFinds([row, ...myFinds().filter((y) => !same(y.address, x.address))]);
+  if (typeof addHistory === "function") addHistory({ action: "Found a vanity wallet in the browser", address: x.address, detail: run.wallet.label });
+  run.addressFound = x.address;
+  showBrowserFinds(); mmCheckDone(run);
+}
+
+/** Checks an address find with ethers' own keccak, keeps it, and goes on with B0x if more is wanted */
+function bmFound(run, f) {
+  if (run.addressFound) return;
+  const msg = ethers.concat([run.template.slice(0, 41), f.nonce, run.template.slice(53)]);
+  const address = ethers.getAddress("0x" + ethers.keccak256(msg).slice(26));
+  if (!same(address, f.address)) return; // never keep a wrong one
+  const row = { address, challenge: run.challenge, nonce: f.nonce, salt: ethers.concat([App.user, f.nonce]), miner: App.user, customer: App.user, codeHash: run.loader, chainId: Number(CONFIG.chainId), at: Date.now() };
+  saveFinds([row, ...myFinds().filter((x) => !same(x.address, address))]);
+  if (typeof addHistory === "function") addHistory({ action: "Found an address in the browser", address, detail: "launch any contract there" });
+  run.addressFound = address;
+  showBrowserFinds();
+  mmCheckDone(run);
+}
+
+function showBrowserFinds() {
+  const box = $("bmFinds"); box.textContent = "";
+  const list = myFinds(); // all of them: a find belongs to the wallet in its salt, which may not be the one connected now
+  $("bmDownload").classList.toggle("hidden", !list.length);
+  for (const x of list) {
+    const c = el("div", "order"), head = el("div", "head"); c.dataset.address = x.address;
+    const yours = App.user && same(App.user, x.miner);
+    head.append(el("strong", "", x.wallet ? "Your vanity wallet: " + x.label : x.note ? "Your address: " + x.note : "Your address"), el("span", "small-note", `found by ${short(x.miner)} · ${new Date(x.at || Date.now()).toLocaleString()}`)); c.append(head);
+    const pat = el("div", "pattern"); pat.append(outLink(Number(CONFIG.chainId), x.address, x.address)); c.append(pat);
+    const status = el("div", "status"), bar = el("div", "actions");
+    (async () => {
+      const other = el("button", "secondary small", "Use on another chain"); other.type = "button"; other.style.marginLeft = "8px";
+      other.addEventListener("click", () => { location.href = `elsewhere.html?find=${x.address}`; });
+      if (x.wallet) {   // deployed by its own factory: anyone can send it (its owners are fixed in the address), CreateX only by its deployer
+        const w = walletFromExtra(x.extra);
+        if ((await reader.getCode(x.address)) !== "0x") { bar.append(el("span", "small-note", `Your ${w ? w.name : "wallet"} is live here`), other); return; }
+        if (!w) { bar.append(el("span", "small-note", "Deploy it with its factory, using N: " + x.n), other); return; }
+        const deploy = async (code) => { setStatus(status, "info", "Checking..."); await sendTx(status, `Deploy ${w.name}`, deployWallet(w, App.signer, x.n, x.address, code), { address: x.address }); showBrowserFinds(); };
+        if (w.needsCode) {
+          const ta = el("textarea"); ta.placeholder = "0x... the contract's creation code, with its constructor arguments"; ta.spellcheck = false; ta.style.minHeight = "56px";
+          const go2 = el("button", "primary small", "Deploy this contract there"); go2.type = "button";
+          go2.addEventListener("click", () => { const code = ta.value.trim(); if (!/^0x([0-9a-fA-F]{2})+$/.test(code)) return setStatus(status, "error", "Paste the creation code: 0x followed by hex."); deploy(code).catch((e) => setStatus(status, "error", errorText(e))); });
+          if (App.user && same(App.user, w.deployer)) c.insertBefore(ta, status), bar.append(go2); else bar.append(el("span", "small-note", `Only ${short(w.deployer)} can deploy here.`));
+        } else {
+          const go2 = el("button", "primary small", `Deploy your ${w.name}`); go2.type = "button";
+          go2.addEventListener("click", () => (App.user ? deploy() : setStatus(status, "error", "Connect a wallet to send it.")).catch((e) => setStatus(status, "error", errorText(e))));
+          bar.append(go2);
+        }
+        bar.append(other); return;
+      }
+      other.title = "This address is yours on every EVM chain: launch there too, from the same wallet";
+      const here = await reader.getCode(x.address);
+      if (isBurned(here)) { bar.append(el("span", "small-note", `Burned on ${CHAIN_NAME}: nothing can go here`), other); return; }
+      if (here !== "0x") { bar.append(el("span", "small-note", "Launched here"), other); c.append(verifyBox(x.address)); return; }
+      const go = el("button", "primary small", "Launch a contract here"); go.type = "button";
+      go.addEventListener("click", () => {
+        go.remove(); const form = launchForm(), launch = el("button", "primary", "Launch"); launch.type = "button";
+        form.box.append(launch); c.insertBefore(form.box, status);
+        launch.addEventListener("click", async () => {
+          launch.disabled = true;
+          try { const pick = await form.read(); if (!pick) { launch.disabled = false; return; } await launchAt(status, { challenge: x.challenge, salt: x.salt, mined: x.address }, pick, true); showBrowserFinds(); }
+          catch (e) { setStatus(status, "error", errorText(e)); launch.disabled = false; }
+        });
+      });
+      // or take the address on this chain for good, so a leaked key can never launch here
+      const burn = el("button", "secondary small", "Burn it here"); burn.type = "button"; burn.style.marginLeft = "8px";
+      burn.title = "Put an empty contract here, so nothing can ever be launched at this address on this chain";
+      burn.addEventListener("click", async () => {
+        burn.disabled = true;
+        try { if (await askConfirm(burn, BURN_WARNING + " (To burn on other chains too, use \"Use on another chain\".)", "Burn it")) { await launchAt(status, { challenge: x.challenge, salt: x.salt, mined: x.address }, { code: BURN_CODE, label: "Burned: nothing can go here" }, true); showBrowserFinds(); } }
+        catch (e) { setStatus(status, "error", errorText(e)); }
+        burn.disabled = false;
+      });
+      if (yours) bar.append(go, burn); else bar.append(el("span", "small-note", `Only ${short(x.miner)}, the wallet that mined it, can launch here: connect that wallet.`));
+      bar.append(other);
+    })().catch(() => {});
+    c.append(bar, status); box.append(c);
+  }
+}
+
+/* ---------- mining B0x in the browser ---------- */
+
+const MINING_ABI = ["function challengeNumber() view returns (bytes32)", "function miningTarget() view returns (uint256)", "function locked() view returns (bool)",
+  "function blocksToReadjust() view returns (uint256)", "function TotalForContract(uint256,uint256) view returns (uint256,uint256,uint256)",
+  "function multi_MintTo(address,address,uint256[],uint256,uint256) payable returns (uint256)", "error NotEnoughETH(uint256 required, uint256 sent)",
+  "function mintWithRecipe(bytes,address,uint96[],bytes) payable returns (bytes)"];
+const BX = { workers: [], run: null, solutions: [], hashes: 0, started: 0, rate: 0 };
+const bxMining = () => new ethers.Contract(CONFIG.mining, MINING_ABI, reader);
+const bxWant = () => { const n = Number($("bxCount").value); return Number.isInteger(n) && n >= 0 ? n : 0; };
+
+/** Mining's state now: challenge, target, solutions left before the next difficulty adjustment */
+async function bxState() {
+  const m = bxMining(), [challenge, target, open, toAdjust] = await Promise.all([m.challengeNumber(), m.miningTarget(), m.locked(), m.blocksToReadjust()]);
+  return { challenge, target, open, toAdjust };
+}
+
+/** ETH in US dollars, from Chainlink's ETH/USD feed on this chain (Ethereum, Sepolia). null where there is none, or if
+ *  its last answer is more than a day old. Kept in this browser and read from the chain at most every 4 minutes. */
+const ETH_USD_FEED = { 1: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", 11155111: "0x694AA1769357215DE4FAC081bf1f309aDC325306", 31337: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" /* a local fork of Ethereum */ };
+const ETH_USD_EVERY = 4 * 60 * 1000;
+const ethUsdKey = () => "b0x.ethUsd." + CONFIG.chainId;
+async function ethUsdPrice() {
+  const feed = ETH_USD_FEED[Number(CONFIG.chainId)]; if (!feed) return null;
+  let kept = null; try { kept = JSON.parse(localStorage.getItem(ethUsdKey()) || "null"); } catch {}
+  if (kept && Date.now() - kept.at < ETH_USD_EVERY) return kept.price;
+  let price = null;
+  try {
+    const c = new ethers.Contract(feed, ["function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)", "function decimals() view returns (uint8)"], reader);
+    const [[, answer, , updated], dec] = await Promise.all([c.latestRoundData(), c.decimals()]);
+    price = answer > 0n && Date.now() / 1000 - Number(updated) < 86400 ? Number(answer) / 10 ** Number(dec) : null;
+  } catch { return kept ? kept.price : null; }   // the network failed: keep showing the last price we had
+  try { localStorage.setItem(ethUsdKey(), JSON.stringify({ price, at: Date.now() })); } catch {}
+  return price;
+}
+/** " ($0.79)" for an amount of ETH in wei, or "" without a price */
+function usdOf(wei, price) {
+  if (!price) return "";
+  const v = (Number(wei) / 1e18) * price;
+  return v === 0 ? " ($0)" : v < 0.01 ? " (under $0.01)" : ` ($${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+}
+
+/** What `n` solutions take here and pay, if sent now: B0x, ETH both ways (and in dollars), gas */
+async function bxEstimate() {
+  // Built aside and swapped in whole: emptying the box first would make the page jump under the visitor's click
+  const box = el("div"), show = () => $("bxEstimate").replaceChildren(...box.childNodes);
+  const row = (k, v) => { const r = el("div", "row"); r.append(el("span", "label", k), el("span", "value", v)); box.append(r); };
+  try {
+    const st = await bxState(); BX.state = st;
+    if (!st.open) { row("Mining", "not open yet"); return show(); }
+    let n = bxWant(); if (!n) { row("B0x", "none: only the address pattern"); return show(); }
+    if (BigInt(n) > st.toAdjust) n = Number(st.toAdjust); // one mint can go no further than the next adjustment
+    const per = Number((2n ** 256n) / (st.target + 1n)), rate = MM.rate || 3e5 * Number($("bmCores").value);
+    row("Difficulty", `about ${(per / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} million tries per solution`);
+    row("Time here", `about ${span(per / rate)} each, ${span((per / rate) * n)} for ${n}` + (MM.rate ? "" : " (at a typical speed: it measures yours once it starts)"));
+    const [[b0x, ethIn, fee], usd] = await Promise.all([bxMining().TotalForContract(n, st.toAdjust), ethUsdPrice()]);
+    row(`If sent now, ${n} solution${n > 1 ? "s" : ""} pay`, `${fmt(b0x, 18, 4)} B0x (${fmt(b0x / BigInt(n), 18, 4)} each)` + (ethIn ? ` and ${eth(ethIn)}${usdOf(ethIn, usd)}` : ""));
+    row("Mining's ETH fee", fee ? eth(fee) + usdOf(fee, usd) : "none");
+    const net = ethIn - fee;
+    row("ETH, reward less fee", net >= 0n ? `you receive ${eth(net)}${usdOf(net, usd)}` : `you pay ${eth(-net)}${usdOf(-net, usd)}`);
+    const fd = await reader.getFeeData(), price = fd.maxFeePerGas || fd.gasPrice || 0n;
+    const gas = BigInt(110000 + 6000 * (n - 1)); // measured: about 98k for one, 472k for 20; estimated exactly before sending
+    // in Gwei: the total, and the price of one unit of gas (Sepolia's is a tiny fraction of one)
+    const gwei = (wei) => {   // written out in full (no "1e-7"): 3 significant digits below 1 Gwei, 3 decimals above
+      const g = Number(ethers.formatUnits(wei, "gwei"));
+      if (g >= 1 || g === 0) return g.toLocaleString(undefined, { maximumFractionDigits: 3 }) + " Gwei";
+      return g.toFixed(Math.min(9, 2 - Math.floor(Math.log10(g)))).replace(/0+$/, "") + " Gwei";
+    };
+    row("Gas, about", `${gwei(gas * price)}${usdOf(gas * price, usd)}: ${(Number(gas) / 1000).toFixed(0)}k gas at ${gwei(price)}`);
+    if (usd) row("ETH price", `$${usd.toLocaleString(undefined, { maximumFractionDigits: 2 })} (Chainlink ETH/USD)`);
+    box.append(el("div", "small-note", "The B0x and ETH per solution change with time since the last mint and with mining's ETH balance: these are what sending them right now would give."));
+  } catch (e) { box.append(el("div", "small-note", "Could not read mining: " + errorText(e))); }
+  show(); bxStats();
+}
+
+/** The digest mining will compute for this nonce: checked here exactly before it is kept */
+function bxSolution(run, nonce) {
+  let digest;
+  if (run.wallet) {   // a recipe solution: mining takes it when digest / weight < its target
+    const x = recipeAttempt(run.wallet.rf, run.challenge, run.user, nonce);
+    if (x.digest / BigInt(run.wallet.weight) >= run.target) return;
+    digest = 0n;
+  } else {
+    const h = BigInt(ethers.keccak256(ethers.concat([run.template.slice(0, 41), nonce, run.template.slice(53)])));
+    digest = ((h << 96n) | (h >> 160n)) & ((1n << 256n) - 1n);
+  }
+  if (!run.b0x || BX.solutions.length >= bxWant() || digest >= run.target || BX.solutions.some((x) => x.nonce === nonce)) return;
+  BX.solutions.push({ nonce, digest });
+  $("bxSubmit").classList.toggle("hidden", !BX.solutions.length);
+  bxStats();
+  mmCheckDone(run);
+}
+
+const bxFoundText = () => BX.solutions.length ? `${plural(BX.solutions.length, "B0x solution")} ready to send.` : "";
+
+/** Sends the solutions found, with the fee mining asks for: what it does not need comes back */
+async function bxSubmit() {
+  const status = $("bmStatus"), btn = $("bxSubmit"); btn.disabled = true;
+  try {
+    const st = await bxState();
+    if (st.challenge !== BX.challenge) { BX.solutions = []; $("bxSubmit").classList.add("hidden"); bxStats(); throw new Error("Someone mined in the meantime, so the challenge changed and these solutions no longer count. Start again: the new ones are just as easy."); }
+    const nonces = BX.solutions.map((x) => BigInt(x.nonce)), n = nonces.length;
+    const [, ethIn, fee] = await bxMining().TotalForContract(n, st.toAdjust);
+    // A solution far below the target counts as several, which raises the fee; it also rises while the transaction
+    // waits. So send 4 times the fee, as the miner does: mining keeps only what it needs and sends the rest back.
+    const value = fee * 4n + 10n ** 13n;
+    const m = new ethers.Contract(CONFIG.mining, MINING_ABI, App.signer);
+    let tx;
+    if (BX.recipe) {   // a vanity wallet's solutions: mining works their digests out itself, then makes the normal mint
+      const rc = new ethers.Contract(CONFIG.recipes, ["function digests(bytes,bytes32,address,uint96[]) view returns (uint256[],uint256)"], reader);
+      const [d] = await rc.digests(BX.recipe, st.challenge, App.user, nonces);
+      const call = m.interface.encodeFunctionData("multi_MintTo", [App.user, App.user, [...d], n, 0]), args = [BX.recipe, App.user, nonces, call];
+      await m.mintWithRecipe.staticCall(...args, { value });
+      tx = m.mintWithRecipe(...args, { value });
+    } else {
+      const args = [App.user, App.user, nonces, n, 0];
+      await m.multi_MintTo.staticCall(...args, { value });
+      tx = m.multi_MintTo(...args, { value });
+    }
+    const receipt = await sendTx(status, `Mint ${n} solution${n > 1 ? "s" : ""}`, tx, { detail: `${n} solution${n > 1 ? "s" : ""} mined in the browser` + (BX.recipe ? " (a vanity wallet's)" : "") });
+    const T = ethers.id("Transfer(address,address,uint256)"), got = receipt.logs.filter((l) => same(l.address, CONFIG.b0x) && l.topics[0] === T && same("0x" + l.topics[2].slice(26), App.user)).reduce((a, l) => a + BigInt(l.data), 0n);
+    BX.solutions = []; $("bxSubmit").classList.add("hidden"); bxStats();
+    setStatus(status, "success", `Minted ${fmt(got, 18, 4)} B0x for ${plural(n, "solution")}.`);
+    bxEstimate();
+  } catch (e) { setStatus(status, "error", errorText(e)); }
+  btn.disabled = false;
+}
+
+if (CONFIG.mining && CONFIG.addressLauncher) {
+  $("bxSubmit").addEventListener("click", bxSubmit);
+  for (const id of ["bxCount", "bmCores"]) $(id).addEventListener("change", bxEstimate);
+  $("bxCount").addEventListener("input", () => { bxStats(); bxEstimate(); });
+  $("bmCores").addEventListener("change", bxStats);
+  bxEstimate();
+  // Someone else's mint changes the challenge: unsent solutions then no longer count, so say so and mine on the new one
+  setInterval(async () => {
+    if (document.hidden || (!MM.run?.b0x && !BX.solutions.length)) return;
+    try {
+      const c = await bxMining().challengeNumber();
+      if (c === BX.challenge) return;
+      const had = BX.solutions.length, running = !!MM.run;
+      BX.solutions = []; $("bxSubmit").classList.add("hidden"); bxStats(); mmStop();
+      setStatus($("bmStatus"), "warn", `Someone else mined, so the challenge changed${had ? ` and your ${plural(had, "unsent solution")} no longer count` : ""}.` + (running ? " Mining on the new one." : ""));
+      if (running) bmStart();
+    } catch {}
+  }, 15000);
+  setInterval(() => { if (!document.hidden && !MM.run) bxEstimate(); }, 30000);
+} else $("bxCount").value = "0";
+
+/* ---------- start ---------- */
+
+async function lookAt(who) {
+  State.who = who; $("allShopsBtn").classList.add("hidden");
+  await Promise.all([showOrders(), showShops(defaultShopChains())]);
+}
+App.onConnect = () => { State.onNetwork = true; $("bmStart").disabled = false; $("bmStart").textContent = "Start mining"; showBrowserFinds(); restoreSolutions(); return lookAt(App.user); };
+{ // browser mining: half the cores by default, to stay friendly to the computer
+  const cores = Math.max(1, navigator.hardwareConcurrency || 2);
+  for (let i = 1; i <= cores; i++) { const o = el("option", "", `${i} of ${cores}${i === Math.max(1, Math.floor(cores / 2)) ? " (half)" : ""}`); o.value = i; $("bmCores").append(o); }
+  $("bmCores").value = String(Math.max(1, Math.floor(cores / 2)));
+}
+for (const id of ["bmFront", "bmEnd", "bmCores"]) $(id).addEventListener("input", bmEstimate);
+$("mmKind").addEventListener("change", showKindMM);
+for (const id of ["walletType", "safeOwners", "safeThreshold", "safeKind", "cbOwners", "kernelOwner", "nftToken", "nftId", "nftChain", "nftImpl", "cxDeployer"]) $(id).addEventListener("input", rebuildWallet);
+$("walletType").addEventListener("change", rebuildWallet); $("safeKind").addEventListener("change", rebuildWallet);
+loadWallets().then(showKindMM);
+$("bmCores").addEventListener("change", bmEstimate);
+$("bmStart").addEventListener("click", bmStart);
+$("bmDownload").addEventListener("click", () => {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([myFinds().map((x) => JSON.stringify(x)).join("\n") + "\n"], { type: "application/json" }));
+  a.download = `my-finds_${CHAIN_NAME.replace(/[^A-Za-z0-9]+/g, "-")}.jsonl`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$("bmImport").addEventListener("click", () => {
+  const i = el("input"); i.type = "file"; i.accept = ".jsonl,.json,.txt";
+  i.addEventListener("change", async () => {
+    const lines = (await i.files[0].text()).split("\n").filter((l) => l.trim()), rows = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const name = i.files[0].name, status = $("bmStatus");
+    // Other files the miner writes, so the page can say which one this is
+    if (rows.some((r) => "solutions" in r && "b0x" in r)) return setStatus(status, "error", `${name} is the miner's record of B0x mints, not addresses. Choose finds/my-finds.jsonl. (The miner writes it once it finds one of your own patterns, vanity.myPatterns, or a special address of your own.)`);
+    if (rows.some((r) => r.shop && !r.salt)) return setStatus(status, "error", `${name} has addresses mined for the shop: put those up for sale on the Shop page ("Sell what you mined"). Choose finds/my-finds.jsonl here.`);
+    if (rows.some((r) => "paid" in r && "order" in r)) return setStatus(status, "error", `${name} is the miner's record of orders it filled. Choose finds/my-finds.jsonl here.`);
+    const have = myFinds(); let added = 0, already = 0, otherChain = 0, broken = 0;
+    for (const r of rows) {
+      if (!r.address || !r.salt || !r.challenge || !ethers.isAddress(r.address)) { broken++; continue; }
+      if (r.chainId && Number(r.chainId) !== Number(CONFIG.chainId)) { otherChain++; continue; }
+      if (have.some((x) => same(x.address, r.address))) { already++; continue; }
+      have.push({ ...r, miner: r.miner || ethers.dataSlice(r.salt, 0, 20), at: r.at || Date.now() }); added++;
+    }
+    saveFinds(have); showBrowserFinds();
+    const notes = [`Added ${added} address${added === 1 ? "" : "es"} from ${name}`];
+    if (already) notes.push(`${already} already here`);
+    if (otherChain) notes.push(`${otherChain} for another chain (open this page on that chain to add them)`);
+    if (broken) notes.push(`${broken} line${broken === 1 ? "" : "s"} could not be read`);
+    if (!rows.length) notes.splice(0, 1, `${name} is empty`);
+    setStatus(status, added ? "success" : "warn", notes.join(", ") + ".");
+    if (added) $("bmFinds").scrollIntoView({ block: "nearest" });
+  });
+  i.click();
+});
+if (Number(CONFIG.chainId) === 11155111) $("testnetMining").textContent = "On Sepolia, mining pays test B0x: this is the easy way to get some for testing.";
+bmEstimate(); showBrowserFinds();
+$("lookup").addEventListener("change", () => { const v = $("lookup").value.trim(); if (ethers.isAddress(v)) lookAt(ethers.getAddress(v)); });
+$("allShopsBtn").addEventListener("click", () => showShops([...CHAINS.keys()]));
+showLaunches(); showSaved();
+if (Number(CONFIG.chainId) !== 1) setStatus($("siteNote"), "info", `This is ${NETWORK_NAME}. Nothing here has real value.`);
+if (!HOME.orders) setStatus($("siteNote"), "warn", "Address orders are not live on this site yet.");
+{ const who = new URLSearchParams(location.search).get("wallet"); if (who && ethers.isAddress(who)) { $("lookup").value = who; lookAt(ethers.getAddress(who)); } }
+</script>
+</body>
+</html>

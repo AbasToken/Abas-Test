@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x: your address on another chain</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<script src="orderTemplate.js?v=2135a1f1"></script>
+<script src="solcVersions.js?v=f07b4169"></script>
+<script src="compile.js?v=804862e7"></script>
+<script src="addresses.js?v=f3834b94"></script>
+<script src="verify.js?v=f4beb35f"></script>
+<script src="anychain.js?v=8158c1d3"></script>
+<script src="wallets.js?v=29ac11e3"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab active" aria-current="page">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <div class="tabs subtabs" aria-label="Vanity address mining">
+    <a href="orderWork.html" class="tab active" aria-current="page">Orders</a>
+    <a href="shop.html" class="tab">Shop</a>
+    <a href="mine.html" class="tab">Mine</a>
+  </div>
+  <h1>Your address on another chain</h1>
+  <div class="subtitle">An address you ordered or mined yourself is yours on every EVM chain. You only pay that chain's gas.</div>
+  <div class="status" id="siteNote" style="margin:0 0 16px"></div>
+
+  <div class="panel">
+    <h2>Order</h2>
+    <div class="split">
+      <div><label for="from">Ordered on</label><select id="from"></select></div>
+      <div><label for="order">Order number</label><input type="text" id="order" inputmode="numeric" autocomplete="off"></div>
+    </div>
+    <div class="chips" id="myOrders" role="group" aria-label="Your found orders"></div>
+    <div class="chips" id="myFindsChips" role="group" aria-label="Addresses you mined yourself"></div>
+    <div id="orderInfo" class="small-note">Enter your order number.</div>
+    <div id="liveBox" class="hidden" style="margin-top:12px">
+      <button class="secondary small" id="liveBtn">Where is it live?</button>
+      <div class="small-note" id="liveList"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Use it on</h2>
+    <label for="chain">Chain</label><select id="chain"></select>
+    <div id="walletDisconnected"><button class="primary" id="connectBtn">Connect Wallet</button></div>
+    <div id="walletConnected" class="hidden">
+      <div class="row"><span class="label">Address</span><span class="value" id="walletAddress">-</span></div>
+      <div class="row"><span class="label">Network</span><span class="value" id="networkStatus">-</span></div>
+      <div class="row"><span class="label">Balance</span><span class="value" id="walletBalance">-</span></div>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="burnPanel">
+    <h2>Burn it on several chains</h2>
+    <div class="small-note" style="margin:0 0 8px">If the wallet that mined this address ever leaks, its key could launch anything here, on any chain you have not used. Burning takes the address on a chain for good: an empty contract goes there, so nothing else ever can. Tick the chains, then the page goes through them one by one: your wallet switches to each, and you approve each transaction there (and, where our launcher is missing, one or two more to put it there first). Chains where something is already at the address are skipped: they are safe already.</div>
+    <div id="burnChains" class="chips"></div>
+    <label for="burnMore" style="margin-top:8px">More chains, by chain ID (optional)</label>
+    <input type="text" id="burnMore" placeholder="e.g. 8453, 42161" autocomplete="off">
+    <button class="secondary" id="burnBtn" type="button" style="margin-top:8px">Burn on the chosen chains</button>
+    <div class="small-note" id="burnLog" style="margin-top:8px"></div>
+  </div>
+
+  <div class="panel hidden" id="steps">
+    <h2>Launch</h2>
+    <div id="stepBox"></div>
+    <div class="status" id="status"></div>
+  </div>
+</div>
+<script>
+"use strict";
+const ORDERS_ABI = [`function getOrder(uint256) view returns (${ORDER_TUPLE})`, `function getFill(uint256) view returns (${FILL_TUPLE})`, "function orderCount() view returns (uint256)",
+  "function isRecipe(uint256) view returns (bool)", "function recipeBlock(uint256) view returns (uint256)", "event RecipeOrdered(uint256 indexed id, bytes recipe, bytes extra)"];
+const providerFor = (id) => rpcProvider(id);
+
+/** Your orders on the chosen "ordered on" chain that a miner found: one click picks one, instead of typing its number */
+async function showMyOrders() {
+  const box = $("myOrders"); box.textContent = "";
+  if (!App.user) return;
+  const from = $("from").value;
+  try {
+    const orders = new ethers.Contract(ordersOn(from), ORDERS_ABI, providerFor(from)), count = Number(await orders.orderCount());
+    const ids = Array.from({ length: Math.min(count, 300) }, (_, i) => count - 1 - i), p = orders.runner;
+    const all = await batchRead(p, ids.map((id) => [orders, "getOrder", id])), mine = ids.filter((id, i) => all[i] && same(all[i].customer, App.user) && all[i].payment === 0n);
+    const fills = await batchRead(p, mine.map((id) => [orders, "getFill", id]));
+    const found = mine.map((id, i) => ({ id, f: fills[i] })).filter((x) => x.f && BigInt(x.f.mined) !== 0n);
+    if (!found.length) return;
+    box.append(el("span", "small-note", "Your found orders: "));
+    for (const { id, f } of found) {
+      const b = el("button", "secondary" + (String(id) === $("order").value ? " active" : ""), `${id} · ${f.mined.slice(0, 10)}…`); b.type = "button";
+      b.addEventListener("click", () => { $("order").value = String(id); loadOrder(); showMyOrders(); });
+      box.append(b);
+    }
+  } catch {} // a convenience only: typing the number still works
+}
+
+/** Addresses mined in this browser or added from the desktop miner (Mine page), from every chain's list: an address
+ *  is the same on every chain, so any of them can be used here */
+function allFinds() {
+  const out = new Map();
+  for (const k of Object.keys(localStorage).filter((k) => k.startsWith("b0x.myFinds."))) {
+    try { for (const x of JSON.parse(localStorage.getItem(k)) || []) if (x?.address && ((x.salt && x.challenge) || (x.wallet && x.n)) && !out.has(x.address.toLowerCase())) out.set(x.address.toLowerCase(), x); } catch {}
+  }
+  return [...out.values()];
+}
+function showMyFinds() {
+  const box = $("myFindsChips"); box.textContent = "";
+  const list = allFinds().filter((x) => !App.user || same(x.miner, App.user));
+  if (!list.length) return;
+  box.append(el("span", "small-note", "Addresses you mined: "));
+  for (const x of list) {
+    const b = el("button", "secondary" + (State.order?.self && same(State.order.mined, x.address) ? " active" : ""), `${x.address.slice(0, 10)}…${x.address.slice(-4)}`); b.type = "button";
+    b.addEventListener("click", () => loadFind(x.address));
+    box.append(b);
+  }
+}
+/** An address you mined yourself (your wallet is in its salt): no order, no proof, and any contract can go there */
+function loadFind(address) {
+  const box = $("orderInfo"), x = allFinds().find((f) => same(f.address, address));
+  const u = new URL(location.href); u.searchParams.delete("order"); u.searchParams.set("find", address); history.replaceState(null, "", u);
+  $("order").value = ""; $("liveBox").classList.add("hidden"); box.textContent = "";
+  if (!x) { State.order = null; box.textContent = "That address is not among the finds kept in this browser. Add your my-finds.jsonl on the Mine page first."; showMyFinds(); return draw(); }
+  State.order = x.wallet   // a vanity wallet: deployed by its own factory with its N, on any chain that has it
+    ? { self: true, customer: x.miner, mined: ethers.getAddress(x.address), salt: x.n, recipe: walletFromExtra(x.extra) || { other: true } }
+    : { self: true, customer: x.miner, mined: ethers.getAddress(x.address), challenge: x.challenge, salt: x.salt, any: true, hash: x.codeHash };
+  const row = (k, v) => { const r = el("div", "row"), y = el("span", "value addr"); y.append(v); r.append(el("span", "label", k), y); box.append(r); };
+  row("Address", State.order.mined); row("Mined by", x.miner); row("Contract", x.wallet ? "A vanity " + (State.order.recipe.name || "wallet") + (x.label ? ": " + x.label : "") : "Any, chosen at launch");
+  $("liveBox").classList.remove("hidden"); $("liveList").textContent = "";
+  showMyFinds(); showMyOrders(); showBurnPanel(); draw();
+}
+
+/* ---------- burning on several chains: a queue kept in this tab, one chain per page load ---------- */
+const BURN_MAIN = [1, 8453, 42161, 10, 56, 137, 43114, 100, 59144, 534352, 81457, 5000, 42220];
+const BURN_TEST = [11155111, 84532, 421614, 11155420, 97, 80002];
+const burnQueue = () => { try { return JSON.parse(sessionStorage.getItem("b0x.burnQueue") || "null"); } catch { return null; } };
+const saveBurnQueue = (q) => { try { q ? sessionStorage.setItem("b0x.burnQueue", JSON.stringify(q)) : sessionStorage.removeItem("b0x.burnQueue"); } catch {} };
+function showBurnPanel() {
+  const o = State.order, panel = $("burnPanel");
+  panel.classList.toggle("hidden", !(o?.self && !o.recipe));
+  if (panel.classList.contains("hidden")) return;
+  const box = $("burnChains"); box.textContent = "";
+  const ids = (Number(CONFIG.chainId) === 1 || BURN_MAIN.includes(Number(CONFIG.chainId)) ? BURN_MAIN : BURN_TEST).filter((id) => CHAINS.has(id));
+  for (const id of ids) {
+    const l = el("label", "chip"), c = el("input"); c.type = "checkbox"; c.value = id; c.dataset.burn = "1"; c.checked = true;
+    l.append(c, " " + CHAINS.get(id)[0]); l.style.marginRight = "10px"; box.append(l);
+  }
+  const q = burnQueue();
+  if (q && same(q.find, o.mined)) $("burnLog").textContent = q.log.join("  ·  ");
+}
+async function startBurnAll() {
+  const o = State.order; if (!o?.self) return;
+  const picked = [...document.querySelectorAll("input[data-burn]")].filter((c) => c.checked).map((c) => Number(c.value));
+  const more = $("burnMore").value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean).map(Number);
+  const bad = more.find((x) => !Number.isInteger(x) || x <= 0 || !CHAINS.has(x));
+  if (bad !== undefined) return setStatus($("status"), "error", `Chain ${bad} is not one this site knows: add it first with "Add another chain..." in the chain list above.`);
+  const chains = [...new Set([...picked, ...more])];
+  if (!chains.length) return setStatus($("status"), "error", "Tick at least one chain.");
+  if (!(await askConfirm($("burnBtn"), `${BURN_WARNING} Burn ${o.mined} on ${chains.length} chain${chains.length > 1 ? "s" : ""}?`, "Burn it"))) return;
+  saveBurnQueue({ find: o.mined, chains, i: 0, log: [] });
+  goBurnChain();
+}
+function goBurnChain() {
+  const q = burnQueue(); if (!q) return;
+  if (q.i >= q.chains.length) { saveBurnQueue(null); $("burnLog").textContent = q.log.join("  ·  ") + "  ·  done."; return; }
+  const id = q.chains[q.i];
+  if (id === Number(CONFIG.chainId)) return burnHere();
+  const u = new URL(location.href); u.searchParams.set("chain", id); u.searchParams.set("find", q.find); history.replaceState(null, "", u);
+  (App.user && window.ethereum ? switchChain(id).catch(() => {}) : Promise.resolve()).finally(() => location.reload());
+}
+/** This chain's turn in the queue: skip it if the address is taken, else put what is missing, then burn */
+async function burnHere() {
+  const q = burnQueue(), o = State.order, status = $("status");
+  if (!q || !o || !same(q.find, o.mined)) return;
+  const note = (t) => { q.log.push(`${NAME}: ${t}`); q.i++; saveBurnQueue(q); $("burnLog").textContent = q.log.join("  ·  "); };
+  try {
+    if (!App.user || !State.onNetwork) { setStatus(status, "info", `Burning on ${NAME}: connect your wallet to go on.`); return; }
+    const code = await reader.getCode(o.mined);
+    if (code !== "0x") { note(isBurned(code) ? "already burned" : "already taken"); return goBurnChain(); }
+    for (let k = 0; k < 3; k++) {   // the public deployer, then our launcher, where missing
+      const part = await missingPart(false); if (!part) break;
+      setStatus(status, "info", part.why); await part.run(status);
+    }
+    await launchAt(status, o, { code: BURN_CODE, label: "Burned: nothing can go here" }, true);
+    note("burned");
+    goBurnChain();
+  } catch (e) { setStatus(status, "error", `Burning on ${NAME} stopped: ${errorText(e)}. Press "Burn on the chosen chains" to go on from here.`); q.chains = q.chains.slice(q.i); q.i = 0; saveBurnQueue(q); }
+}
+
+/** Looks for code at the address on every chain this site knows, a few at a time */
+async function whereLive() {
+  const o = State.order, out = $("liveList"), btn = $("liveBtn"); if (!o) return;
+  btn.disabled = true; out.textContent = "";
+  const ids = [...CHAINS.keys()], live = [], failed = []; let done = 0;
+  const one = async (id) => {
+    try {
+      const code = await Promise.race([providerFor(id).getCode(o.mined), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 6000))]);
+      if (code !== "0x") live.push(id);
+    } catch { failed.push(id); }
+    out.textContent = `Checked ${++done} of ${ids.length} chains...`;
+  };
+  for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(one));
+  out.textContent = live.length ? "Live on: " : "Not launched on any chain yet.";
+  live.forEach((id, i) => { const a = el("a", "", CHAINS.get(id)[0]); a.href = State.order?.self ? `elsewhere.html?find=${State.order.mined}&chain=${id}` : `elsewhere.html?from=${$("from").value}&order=${$("order").value}&chain=${id}`; a.style.color = "var(--accent)"; out.append(i ? ", " : "", a); });
+  if (failed.length) out.append(el("br"), `${failed.length} chain${failed.length > 1 ? "s" : ""} did not answer.`);
+  btn.disabled = false;
+}
+const launcher = new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, reader), NAME = CHAIN_NAME;
+const State = { order: null, onNetwork: false }, query = new URLSearchParams(location.search);
+
+async function loadOrder() {
+  const box = $("orderInfo"), from = $("from").value, id = $("order").value.trim(); State.order = null; box.textContent = ""; $("liveBox").classList.add("hidden");
+  const u = new URL(location.href); u.searchParams.set("from", from); u.searchParams.set("order", id); history.replaceState(null, "", u);
+  if (!/^\d+$/.test(id)) { box.textContent = "Enter your order number."; return draw(); }
+  box.textContent = "Loading...";
+  try {
+    const there = rpcProvider(from), orders = new ethers.Contract(ordersOn(from), ORDERS_ABI, there);
+    const [o, f, any] = await Promise.all([orders.getOrder(id), orders.getFill(id), new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, there).LOADER_HASH()]);
+    if (BigInt(f.mined) === 0n) { box.textContent = o.payment > 0n ? "No miner has found this address yet." : "This order was cancelled."; return draw(); }
+    State.order = { customer: o.customer, hash: o.initCodeHash, any: same(o.initCodeHash, any), mined: f.mined, challenge: f.challenge, salt: f.salt, signature: f.signature };
+    // A vanity wallet: deployed with its own factory, from its setup (published with the order) and N (kept in its fill)
+    if (await orders.isRecipe(id).catch(() => false)) {
+      const blk = Number(await orders.recipeBlock(id)), logs = await orders.queryFilter(orders.filters.RecipeOrdered(id), blk, blk);
+      State.order.recipe = (logs.length && walletFromExtra(logs[0].args.extra)) || { other: true };
+    }
+    box.textContent = ""; const row = (k, v) => { const r = el("div", "row"), x = el("span", "value addr"); x.append(v); r.append(el("span", "label", k), x); box.append(r); };
+    row("Address", f.mined); row("Customer", o.customer); row("Contract", State.order.recipe ? (State.order.recipe.other ? "Another factory's address" : "A vanity " + State.order.recipe.name) : State.order.any ? "Any, chosen at launch" : "The exact code you ordered");
+    $("liveBox").classList.remove("hidden"); $("liveList").textContent = "";
+  } catch (e) { box.textContent = "Could not load that order: " + errorText(e); }
+  draw();
+}
+
+/** Shows the next thing to do, after looking at what is already there */
+async function draw() {
+  const o = State.order, box = $("stepBox"); $("steps").classList.toggle("hidden", !o); box.textContent = "";
+  if (!o) return;
+  const say = (cls, ...text) => { const d = el("div", "status show " + cls); d.style.margin = "0 0 10px"; d.append(...text); box.append(d); };
+  const step = (text, fn) => { const b = el("button", "primary", text); b.addEventListener("click", async () => { b.disabled = true; try { if (await fn() === false) b.disabled = false; else await draw(); } catch (e) { setStatus($("status"), "error", errorText(e)); b.disabled = false; } }); box.append(b); };
+  try {
+    if (o.recipe) { // a vanity wallet: its factory (and what it builds on) must be here; then it lands at the same address
+      if (o.recipe.other) return say("info", "This order is for another factory's address: deploy it with that factory here, using N: ", o.salt);
+      const w = o.recipe, [hasAll, live] = await Promise.all([Promise.all(w.needs.map(async (a) => (await reader.getCode(a)) !== "0x")).then((x) => x.every(Boolean)), reader.getCode(o.mined).then((c) => c !== "0x")]);
+      const bar = el("div", "progress"); let next = true;
+      for (const [name, done] of [[`${w.name}'s factory`, hasAll], [`Your ${w.name}`, live]]) { bar.append(el("span", done ? "done" : next ? "now" : "", name)); if (!done) next = false; }
+      box.append(bar);
+      if (live) { say("success", `Your ${w.name} is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); return; }
+      if (!hasAll) return say("warn", `${w.name}'s factory is not on ${NAME}, so it cannot be created at this address here.`);
+      if (w.deployer && (!App.user || !same(w.deployer, App.user))) return say("info", `Only ${w.deployer} can deploy at this CreateX address. Connect that wallet on ${NAME}.`);
+      if (!App.user || !State.onNetwork) return say("info", `Connect any wallet to deploy your ${w.name} on ${NAME}. Its owners are fixed in its address, whoever sends this.`);
+      if (w.needsCode) {
+        const ta = el("textarea"); ta.placeholder = "0x... the contract's creation code, with its constructor arguments"; ta.spellcheck = false; ta.style.minHeight = "64px"; box.append(ta);
+        return step(`Deploy this contract there on ${NAME}`, async () => {
+          const code = ta.value.trim(); if (!/^0x([0-9a-fA-F]{2})+$/.test(code)) { setStatus($("status"), "error", "Paste the creation code: 0x followed by hex."); return false; }
+          await sendTx($("status"), `Deploy at ${w.name}`, deployWallet(w, App.signer, o.salt, o.mined, code), { address: o.mined, order: Number($("order").value) });
+        });
+      }
+      return step(`Deploy your ${w.name} on ${NAME}`, async () => {
+        await sendTx($("status"), `Deploy ${w.name}`, deployWallet(w, App.signer, o.salt, o.mined), { address: o.mined, order: Number($("order").value) });
+      });
+    }
+    // Where this chain is up to, as a line of steps: what is done, what is next
+    const [hasDeployer, hasLauncher, live] = await Promise.all([PUBLIC_DEPLOYER, CONFIG.addressLauncher, o.mined].map(async (a) => (await reader.getCode(a)) !== "0x"));
+    const proved = o.self || (hasLauncher && (await launcher.released(o.mined)));   // mined by you: your wallet is in its salt
+    const steps = [["Public deployer", hasDeployer || hasLauncher], ["Our launcher", hasLauncher], [o.self ? "Yours: you mined it" : "Proof it is yours", proved || live], ["Launched", live]];
+    const bar = el("div", "progress"); let next = true;
+    for (const [name, done] of steps) { bar.append(el("span", done ? "done" : next ? "now" : "", name)); if (!done) next = false; }
+    box.append(bar);
+    const code = live ? "0x01" : "0x";
+    if (live && o.self && isBurned(await reader.getCode(o.mined))) return say("success", `Burned on ${NAME}: nothing can ever go at ${o.mined} here.`);
+    if (code !== "0x") { say("success", `Your contract is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); const kept = !o.any && savedCode(o.hash); if (kept && !launchRecord(o.mined)) rememberLaunch(o.mined, kept.code, kept.label, false); const v = verifyBox(o.mined); v.open = true; box.append(v); v.dispatchEvent(new Event("toggle")); return; }
+    if (!App.user || !State.onNetwork) return say("info", `Connect your wallet to launch on ${NAME}.`);
+    if (!same(App.user, o.customer)) return say("warn", o.self ? `Only ${o.customer}, the wallet that mined it, can launch here: connect that wallet.` : `Only ${o.customer}, the wallet that placed the order, can launch here. If that is a smart wallet, it has to exist at the same address on ${NAME}.`);
+    const part = await missingPart(false);
+    if (part) { say("info", part.why); return step(part.label, () => part.run($("status"))); }
+    const miner = ethers.getAddress(o.salt.slice(0, 42)), nonce = BigInt("0x" + o.salt.slice(42));
+    if (!o.self && !(await launcher.released(o.mined))) {
+      say("info", `First show ${NAME} the miner's signature, which proves you paid for this address.`);
+      return step("Prove it is yours", async () => {
+        const write = launcher.connect(App.signer), args = [miner, o.customer, o.challenge, nonce, o.hash, o.signature];
+        await write.releaseBySig.staticCall(...args); await sendTx($("status"), "Proof it is yours", write.releaseBySig(...args), { address: o.mined, order: Number($("order").value) });
+      });
+    }
+    if (o.any) {
+      const form = launchForm(); box.append(form.box);
+      step(`Launch on ${NAME}`, async () => { const pick = await form.read(); if (!pick) return false; await launchAt($("status"), o, pick, true); });
+      if (o.self) {   // or take the address here for good, so a leaked key can never launch here
+        const burn = el("button", "secondary", `Burn it on ${NAME}`); burn.type = "button"; burn.style.marginLeft = "8px";
+        burn.addEventListener("click", async () => {
+          burn.disabled = true;
+          try { if (await askConfirm(burn, BURN_WARNING, "Burn it")) { await launchAt($("status"), o, { code: BURN_CODE, label: "Burned: nothing can go here" }, true); await draw(); } }
+          catch (e) { setStatus($("status"), "error", errorText(e)); }
+          burn.disabled = false;
+        });
+        box.append(burn);
+      }
+    } else {
+      const code = savedCode(o.hash);
+      step(code ? `Launch on ${NAME}` : "Launch with my backup file", async () => {
+        const pick = code || await pickOrderFile(); if (!pick) return false;
+        if (!same(ethers.keccak256(pick.code), o.hash)) throw new Error("That is not the code this order was placed for.");
+        await launchAt($("status"), o, pick, false);
+      });
+    }
+  } catch (e) { setStatus($("status"), "error", errorText(e)); }
+}
+
+App.onConnect = async () => { State.onNetwork = true; showMyOrders(); showMyFinds(); await draw(); if (burnQueue()) burnHere(); };
+$("burnBtn").addEventListener("click", startBurnAll);
+$("liveBtn").addEventListener("click", whereLive);
+for (const id of [...CHAINS.keys()].filter(ordersOn)) { const x = el("option", "", CHAINS.get(id)[0]); x.value = id; x.selected = String(id) === query.get("from"); $("from").append(x); }
+chainPicker($("chain"), [...CHAINS.keys()], true);
+$("order").value = query.get("order") || "";
+$("from").addEventListener("change", () => { loadOrder(); showMyOrders(); }); $("order").addEventListener("change", loadOrder);
+showMyFinds();
+if (query.get("find")) loadFind(query.get("find"));
+else if (HOME.orders) loadOrder(); else setStatus($("siteNote"), "warn", "Address orders are not live on this site yet.");
+</script>
+</body>
+</html>

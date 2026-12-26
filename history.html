@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x History</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<script src="orderTemplate.js?v=2135a1f1"></script>
+<script src="solcVersions.js?v=f07b4169"></script>
+<script src="addresses.js?v=f3834b94"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab active" aria-current="page">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <h1>History</h1>
+  <div class="subtitle">What you did on this site, newest first: every transaction, signature and published source, with its address, order and chain. It is kept only in this browser and never sent anywhere.</div>
+
+  <div class="panel">
+    <input type="text" id="search" aria-label="Find in your history" placeholder="An address, order number, action or transaction" autocomplete="off" spellcheck="false">
+    <div class="split">
+      <div><label for="wallet">Wallet</label><select id="wallet"><option value="">All wallets</option></select></div>
+      <div><label for="chainFilter">Chain</label><select id="chainFilter"><option value="">All chains</option></select></div>
+    </div>
+    <label class="check"><input type="checkbox" id="failedOnly"> Only what failed or was not confirmed</label>
+    <div class="small-note" id="count"></div>
+    <div id="list"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Keeping it</h2>
+    <div class="split">
+      <div><label for="days">Keep for</label>
+        <select id="days"><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">a year</option><option value="3650">ten years</option></select></div>
+      <div><label>&nbsp;</label><div class="small-note" style="margin-top:12px">and at most 500 entries, newest kept</div></div>
+    </div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button class="secondary small" id="exportBtn" type="button">Download it as a file</button>
+      <button class="secondary small" id="clearBtn" type="button">Clear it</button>
+    </div>
+    <div class="status" id="keepStatus"></div>
+  </div>
+</div>
+<script>
+"use strict";
+const query = new URLSearchParams(location.search);
+const when = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+const STATUS = { done: ["done", "launched"], sent: ["sent, not confirmed", "cancelling"], failed: ["failed", "failed"] };
+const PAGES = { "orderWork.html": "Orders", "shop.html": "Shop", "elsewhere.html": "Another chain", "mine.html": "My addresses", "stake.html": "Stake", "swap.html": "Swap", "admin.html": "Admin", "links.html": "Contracts", "history.html": "History" };
+
+/** A link to the explorer of the chain the entry was on */
+function out(x, path, text) {
+  const base = x.explorer || CHAINS.get(x.chain)?.[3] || "";
+  if (!base) return el("span", "addr", text);
+  const a = el("a", "addr", text); a.href = base + path; a.target = "_blank"; a.rel = "noopener"; a.style.color = "inherit"; return a;
+}
+
+function fillFilters(list) {
+  for (const [id, values, name] of [["wallet", [...new Set(list.map((x) => x.wallet).filter(Boolean))], (w) => short(w) + (App.user && same(w, App.user) ? " (connected)" : "")],
+    ["chainFilter", [...new Set(list.map((x) => x.chain))], (c) => list.find((x) => x.chain === c)?.chainName || "chain " + c]]) {
+    const sel = $(id), keep = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    for (const v of values) { const o = el("option", "", name(v)); o.value = String(v); sel.append(o); }
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+  }
+}
+
+function draw() {
+  const all = readHistory(); fillFilters(all);
+  const q = $("search").value.trim().toLowerCase(), w = $("wallet").value, c = $("chainFilter").value, failed = $("failedOnly").checked;
+  const rows = all.filter((x) => (!w || same(x.wallet, w)) && (!c || String(x.chain) === c) && (!failed || x.status !== "done") &&
+    (!q || [x.action, x.address, x.tx, x.detail, x.chainName, x.order != null ? "order " + x.order : "", x.order != null ? String(x.order) : ""].some((v) => v && String(v).toLowerCase().includes(q.replace(/^#/, "")))));
+  $("count").textContent = all.length ? `${rows.length === all.length ? "All" : rows.length + " of"} ${plural(all.length, "entry").replace("entrys", "entries")}, kept for ${historyDays()} days.` : "";
+  const box = $("list"); box.textContent = "";
+  if (!rows.length) return box.append(el("div", "small-note", all.length ? "Nothing matches." : "Nothing yet. What you do on the Orders, Shop, Stake and Swap pages shows up here."));
+  let shownDay = "";
+  for (const x of rows) {
+    if (day(x.t) !== shownDay) { shownDay = day(x.t); const h = el("div", "small-note", shownDay); h.style.cssText = "margin:14px 0 4px;font-weight:600;color:var(--text)"; box.append(h); }
+    const c = el("div", "order"), head = el("div", "head"), title = el("strong", "", x.action);
+    const [text, cls] = STATUS[x.status] || STATUS.done; title.append(el("span", "tag " + cls, text));
+    head.append(title, el("span", "small-note", `${when(x.t)} · ${x.chainName || "chain " + x.chain}`)); c.append(head);
+    if (x.address) {
+      const p = el("div", "pattern"), find = el("span", "copylink", "only this address");
+      find.addEventListener("click", () => { $("search").value = x.address; draw(); window.scrollTo({ top: 0 }); });
+      p.append(out(x, "/address/" + x.address, x.address), find); c.append(p);
+    }
+    const meta = el("div", "small-note"), bits = [];
+    if (x.order != null) { const a = el("a", "", "order " + x.order); a.href = `orderWork.html?chain=${x.chain}&order=${x.order}`; a.style.color = "var(--accent)"; bits.push(a); }
+    if (x.detail) bits.push(String(x.detail).length > 140 ? String(x.detail).slice(0, 140) + "…" : String(x.detail));
+    if (x.tx) bits.push(out(x, "/tx/" + x.tx, "transaction " + x.tx.slice(0, 10) + "…"));
+    if (x.wallet) bits.push("from " + short(x.wallet));
+    if (x.page) { const a = el("a", "", "on " + (PAGES[x.page] || x.page.replace(".html", ""))); a.href = x.page + "?chain=" + x.chain; a.style.color = "inherit"; bits.push(a); }
+    bits.forEach((b, i) => meta.append(i ? " · " : "", b));
+    c.append(meta); box.append(c);
+  }
+}
+
+$("days").value = String(historyDays());
+if (!$("days").value) $("days").value = "180";
+$("days").addEventListener("change", () => { try { localStorage.setItem("b0x.historyDays", $("days").value); } catch {} writeHistory(readHistory()); draw(); });
+for (const id of ["search"]) $(id).addEventListener("input", draw);
+for (const id of ["wallet", "chainFilter", "failedOnly"]) $(id).addEventListener("change", draw);
+$("exportBtn").addEventListener("click", () => {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(readHistory(), null, 1)], { type: "application/json" }));
+  a.download = `B0x-history_${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$("clearBtn").addEventListener("click", async () => {
+  if (!(await askConfirm($("clearBtn").parentElement, "Clear all history in this browser? It cannot be brought back, unless you downloaded it first.", "Clear it"))) return;
+  try { localStorage.removeItem(HISTORY_KEY); } catch {} setStatus($("keepStatus"), "success", "Cleared."); draw();
+});
+App.onConnect = () => draw();
+window.addEventListener("storage", (e) => { if (e.key === HISTORY_KEY) draw(); }); // another tab added something
+if (query.get("address")) $("search").value = query.get("address");
+else if (query.get("order")) $("search").value = "order " + query.get("order");
+draw();
+for (const wait of [0, 20000, 60000]) setTimeout(() => settleHistory().then((changed) => changed && draw()).catch(() => {}), wait);
+</script>
+</body>
+</html>

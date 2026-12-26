@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B0x Settings</title>
+<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<script src="vendor/ethers.umd.min.js?v=ba391843"></script>
+<script src="config.js?v=f8c92b2a"></script>
+<script src="rpc.js?v=d2b769ea"></script>
+<script src="chainlist.js?v=26deb063"></script>
+<script src="shops.js?v=bd394af9"></script>
+<script src="chains.js?v=76387bf1"></script>
+<script src="app.js?v=dd6e34b1"></script>
+<style>
+.rpcrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--panel-border); }
+.rpcrow:last-child { border-bottom: 0; }
+.rpcurl { font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.rpcmeta { font-size: 12px; color: var(--text-dim); grid-column: 1; }
+.rpcbtns { display: flex; gap: 6px; grid-row: 1 / span 2; grid-column: 2; }
+.rpcbtns button { padding: 5px 9px; font-size: 12px; }
+.tagk { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--panel-border); margin-right: 6px; color: var(--text-dim); }
+.tagk.you { border-color: var(--accent); color: var(--accent); }
+.tagk.use { border-color: var(--green); color: var(--green); }
+.ok { color: var(--green); } .bad { color: var(--red); }
+@media (max-width: 600px) { .rpcrow { grid-template-columns: 1fr; } .rpcbtns { grid-row: auto; grid-column: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs">
+    <a href="stake.html" class="tab">Stake</a>
+    <a href="swap.html" class="tab">Swap</a>
+    <a href="orderWork.html" class="tab">Vanity Address Mining</a>
+    <a href="stats.html" class="tab">Stats</a>
+    <a href="history.html" class="tab">History</a>
+    <a href="links.html" class="tab">Contracts</a>
+    <a href="settings.html" class="tab active" aria-current="page">Settings</a>
+    <a href="admin.html" class="tab">Admin</a>
+  </div>
+  <h1>Settings</h1>
+  <div class="subtitle">Kept in this browser only. Nothing here is sent anywhere except to the RPCs and data hosts you choose.</div>
+
+  <div class="panel">
+    <h2>RPCs</h2>
+    <div class="small-note">Every page reads the chain through these, in this order, and moves to the next one by itself when one is down, slow or
+      rate-limited. Sending transactions always goes through your wallet. Your own RPC (a node of yours, or a provider's key) goes first.</div>
+    <label for="rpcChain" style="margin-top:12px">Chain</label>
+    <select id="rpcChain"></select>
+    <div id="rpcList" style="margin-top:8px"></div>
+    <label for="rpcNew" style="margin-top:12px">Add your own RPC</label>
+    <div class="btnrow" style="flex-wrap:nowrap">
+      <input type="text" id="rpcNew" placeholder="https://..." autocomplete="off" spellcheck="false" style="flex:1">
+      <button class="primary" id="rpcAdd">Add</button>
+    </div>
+    <div class="btnrow" style="margin-top:10px">
+      <button class="secondary small" id="rpcCheckAll">Check them all</button>
+      <button class="secondary small" id="rpcMore">Add more from chainlist.org</button>
+      <button class="secondary small" id="rpcReset">Remove the ones I added</button>
+    </div>
+    <div class="status" id="rpcStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Price data</h2>
+    <div class="small-note">The price charts and the APR history start from a B0xScan data host, then read only newer blocks from the chain.
+      Without one they still work, from what the RPCs keep (about a day). You can use another host, for example a mirror.</div>
+    <div id="hostList" style="margin-top:8px"></div>
+    <label for="hostNew" style="margin-top:12px">Use another data host first</label>
+    <div class="btnrow" style="flex-wrap:nowrap">
+      <input type="text" id="hostNew" placeholder="https://data.example.org/sepolia/" autocomplete="off" spellcheck="false" style="flex:1">
+      <button class="primary" id="hostAdd">Use it</button>
+    </div>
+    <div class="status" id="hostStatus"></div>
+  </div>
+</div>
+<script>
+const SITE_CHAIN = Number(HOME ? HOME.chainId : CONFIG.chainId);
+const netName = (id) => (id === 1 ? "mainnet" : id === 11155111 ? "sepolia" : String(id));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const checks = {};
+
+function chainName(id) { return (CHAINS.get(id) || [])[0] || "Chain " + id; }
+function fillChains() {
+  const sel = $("rpcChain");
+  const ids = [...new Set([SITE_CHAIN, ...Object.keys(RPC_DEFAULTS).map(Number), ...[...CHAINS.keys()]])].filter((id) => id === SITE_CHAIN || CHAINS.has(id));
+  sel.textContent = "";
+  for (const id of ids) { const o = document.createElement("option"); o.value = id; o.textContent = `${chainName(id)} (${id})${id === SITE_CHAIN ? ", this site's chain" : ""}`; sel.append(o); }
+  sel.value = String(SITE_CHAIN);
+}
+const chosen = () => Number($("rpcChain").value);
+function sourceOf(id, url) {
+  if (rpcUser(id).includes(url)) return ["you", "yours"];
+  if (id === SITE_CHAIN && url === HOME.rpc) return ["", "the site's"];
+  if (CHAINS.get(id) && CHAINS.get(id)[1] === url) return ["", "the chain list's"];
+  if ((RPC_DEFAULTS[id] || []).includes(url)) return ["", "public"];
+  return ["", "from chainlist.org"];
+}
+function showRpcs() {
+  const id = chosen(), list = rpcList(id), st = rpcState(id), mine = rpcUser(id), inUse = (RPC_PROVIDERS[id] || {}).current;
+  $("rpcList").innerHTML = list.map((u, i) => {
+    const [cls, src] = sourceOf(id, u), c = checks[id + u], s = st[u];
+    const health = c ? (c.ok ? `<span class="ok">answers in ${c.ms} ms, block ${c.block.toLocaleString()}</span>` : `<span class="bad">${esc(c.error)}</span>`)
+      : s && s.error && s.downUntil > Date.now() ? `<span class="bad">skipped for now: ${esc(s.error)}</span>` : s && s.ms != null ? `<span class="ok">answered in ${s.ms} ms</span>` : "not checked yet";
+    const own = mine.indexOf(u);
+    return `<div class="rpcrow"><div class="rpcurl">${i + 1}. ${esc(u)}</div>
+      <div class="rpcbtns"><button class="secondary" data-check="${esc(u)}">Check</button>${own >= 0 ? `${own > 0 ? `<button class="secondary" data-up="${esc(u)}">Up</button>` : ""}<button class="secondary" data-rm="${esc(u)}">Remove</button>` : ""}</div>
+      <div class="rpcmeta"><span class="tagk ${cls}">${src}</span>${u === inUse ? '<span class="tagk use">in use on this page</span>' : ""}${health}</div></div>`;
+  }).join("") || `<div class="small-note">No RPC known for this chain. Add one below.</div>`;
+}
+async function check(id, url) { checks[id + url] = await rpcCheck(url, id); showRpcs(); return checks[id + url]; }
+
+$("rpcList").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = chosen(), mine = rpcUser(id);
+  if (b.dataset.check) { b.disabled = true; b.textContent = "…"; await check(id, b.dataset.check); return; }
+  if (b.dataset.rm) { rpcSetUser(id, mine.filter((u) => u !== b.dataset.rm)); showRpcs(); return; }
+  if (b.dataset.up) { const i = mine.indexOf(b.dataset.up); if (i > 0) { [mine[i - 1], mine[i]] = [mine[i], mine[i - 1]]; rpcSetUser(id, mine); } showRpcs(); }
+});
+$("rpcAdd").addEventListener("click", async () => {
+  const st = $("rpcStatus"), id = chosen(), url = $("rpcNew").value.trim();
+  clearStatus(st);
+  if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(url)) return setStatus(st, "error", "An RPC address starts with https:// (or http://127.0.0.1 for a node on this computer).");
+  setStatus(st, "pending", "Checking it…");
+  const c = await check(id, url);
+  if (!c.ok) return setStatus(st, "error", `Not added: ${c.error}.`);
+  rpcSetUser(id, [url, ...rpcUser(id)]); $("rpcNew").value = "";
+  setStatus(st, "success", `Added first for ${chainName(id)}: it answers in ${c.ms} ms. Pages opened from now on use it first.`); showRpcs();
+});
+$("rpcCheckAll").addEventListener("click", async () => { const id = chosen(); await Promise.all(rpcList(id).map((u) => check(id, u))); });
+$("rpcMore").addEventListener("click", async () => {
+  const st = $("rpcStatus"), id = chosen(); setStatus(st, "pending", "Asking chainlist.org…");
+  try { localStorage.removeItem(RPC_LIST_KEY(id)); } catch {}
+  const got = await rpcFetchChainlist(id);
+  setStatus(st, got.length ? "success" : "warn", got.length ? `${got.length} free public RPCs from chainlist.org added at the end of the list, for a day.` : "chainlist.org has none for this chain, or could not be reached.");
+  delete RPC_PROVIDERS[id]; showRpcs();
+});
+$("rpcReset").addEventListener("click", () => { rpcSetUser(chosen(), []); showRpcs(); setStatus($("rpcStatus"), "success", "Back to the site's RPCs."); });
+$("rpcChain").addEventListener("change", showRpcs);
+
+/* data hosts */
+const HOST_KEY = () => "b0xscan.data." + netName(SITE_CHAIN);
+function showHosts() {
+  const list = PriceChart_bases();
+  $("hostList").innerHTML = list.map((b, i) => `<div class="rpcrow"><div class="rpcurl">${i + 1}. ${esc(b)}</div><div class="rpcbtns">${i === 0 && localStorage.getItem(HOST_KEY()) ? '<button class="secondary" id="hostRm">Remove</button>' : ""}<button class="secondary" data-host="${esc(b)}">Check</button></div><div class="rpcmeta" id="h${i}">${i === 0 && localStorage.getItem(HOST_KEY()) ? '<span class="tagk you">yours</span>' : '<span class="tagk">ours</span>'}</div></div>`).join("")
+    || `<div class="small-note">No data host for this chain yet.</div>`;
+  const rm = $("hostRm"); if (rm) rm.onclick = () => { localStorage.removeItem(HOST_KEY()); showHosts(); };
+}
+function PriceChart_bases() {
+  const own = (() => { try { return JSON.parse(localStorage.getItem(HOST_KEY()) || "null"); } catch { return null; } })();
+  const ours = { 1: ["https://data.bzerox.org/mainnet/"], 11155111: ["https://data.bzerox.org/sepolia/"] }[SITE_CHAIN] || [];
+  return [...new Set([own, ...ours].filter(Boolean))];
+}
+async function checkHost(b) {
+  try { const r = await fetch(b + "meta.json", { cache: "no-cache" }); if (!r.ok) throw new Error("HTTP " + r.status); const m = await r.json();
+    if (Number(m.chainId) !== SITE_CHAIN) return { ok: false, error: `it holds chain ${m.chainId}'s data` };
+    return { ok: true, text: `indexed to block ${Number(m.indexedTo).toLocaleString()}, updated ${Math.max(0, Math.round((Date.now() / 1000 - m.updated) / 60))} minutes ago` };
+  } catch (e) { return { ok: false, error: /Failed to fetch/.test(e.message) ? "no answer (down, or it does not allow other sites to read it)" : e.message }; }
+}
+$("hostList").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-host]"); if (!b) return;
+  const i = PriceChart_bases().indexOf(b.dataset.host), c = await checkHost(b.dataset.host);
+  $("h" + i).insertAdjacentHTML("beforeend", c.ok ? ` <span class="ok">${esc(c.text)}</span>` : ` <span class="bad">${esc(c.error)}</span>`);
+});
+$("hostAdd").addEventListener("click", async () => {
+  const st = $("hostStatus"); let u = $("hostNew").value.trim(); clearStatus(st);
+  if (!/^https?:\/\//.test(u)) return setStatus(st, "error", "A data host's address starts with https://");
+  if (!u.endsWith("/")) u += "/";
+  setStatus(st, "pending", "Checking it…");
+  const c = await checkHost(u);
+  if (!c.ok) return setStatus(st, "error", `Not used: ${c.error}.`);
+  localStorage.setItem(HOST_KEY(), JSON.stringify(u)); $("hostNew").value = "";
+  setStatus(st, "success", `Used first from now on: ${c.text}.`); showHosts();
+});
+
+fillChains(); showRpcs(); showHosts();
+window.addEventListener("b0x-rpc", showRpcs);
+</script>
+</body>
+</html>
