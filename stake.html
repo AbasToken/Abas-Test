@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css?v=a2f6b7b6">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
 <script src="vendor/lightweight-charts.standalone.production.js?v=ca745722"></script>
-<script src="pricechart.js?v=e920b4a8"></script>
+<script src="pricechart.js?v=b29f32df"></script>
 <script src="config.js?v=f8c92b2a"></script>
 <script src="rpc.js?v=d2b769ea"></script>
 <script src="app.js?v=dd6e34b1"></script>
@@ -546,12 +546,12 @@ async function showReturns() {
     if ($("rHist").hidden) $("rHist").hidden = false;
     if ($("rHistNote").textContent !== "Reward APR over time, from B0xScan's samples.") $("rHistNote").textContent = "Reward APR over time, from B0xScan's samples.";
     if (!histChart) {
-      histChart = LightweightCharts.createChart($("rHist"), { autoSize: true, layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11 },
+      histChart = LightweightCharts.createChart($("rHist"), { autoSize: true, layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11, attributionLogo: false },
         grid: { vertLines: { visible: false }, horzLines: { color: "rgba(35,40,56,0.6)" } }, rightPriceScale: { borderColor: "#232838" }, timeScale: { borderColor: "#232838", timeVisible: true },
         localization: { priceFormatter: (v) => v.toFixed(v >= 100 ? 0 : 2) + "%" } });
       histSeries = histChart.addSeries(LightweightCharts.AreaSeries, { lineColor: "#3ecf8e", topColor: "rgba(62,207,142,0.25)", bottomColor: "rgba(62,207,142,0.02)", lineWidth: 2 });
     }
-    const hsig = uniq.length + ":" + uniq[uniq.length - 1].time;
+    const hsig = key + ":" + uniq.length + ":" + uniq[uniq.length - 1].time; // a new pool always redraws
     if (hsig !== histChart.__sig) { histChart.__sig = hsig; histSeries.setData(uniq); histChart.timeScale().fitContent(); }
   } catch {}
 }

@@ -28,6 +28,7 @@
   const css = `
 .pc { position: relative; }
 .pc-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.pc-what { font-size: 13px; color: #e6e9f0; font-weight: 600; margin-bottom: 2px; }
 .pc-price { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pc-chg { font-weight: 600; margin-left: 8px; font-size: 14px; }
 .pc-up { color: #3ecf8e; } .pc-down { color: #ef5959; }
@@ -73,6 +74,8 @@
 
   /* ---------- numbers ---------- */
   const SUB = "₀₁₂₃₄₅₆₇₈₉";
+  /** what each token is called in the headline */
+  const NAME = { "0xBTC": "0xBitcoin (0xBTC)", B0x: "B0x", R0xBTC: "RightsTo0xBitcoin (R0xBTC)", WETH: "WETH (ETH)", ETH: "ETH" };
   /** 0.00000312 -> "0.0₅312": small prices stay readable */
   function fmt(x, usd) {
     if (x == null || !isFinite(x)) return "–";
@@ -108,7 +111,7 @@
     let lastSig = "", fitted = false, K = { v: 1, to: 0, pools: {} }, prices = opts.prices || [], ethNow = null, source = "", gap = "", busy = false, timer = null, dead = false;
 
     el.classList.add("pc");
-    el.innerHTML = `<div class="pc-top"><div><span class="pc-price">–</span><span class="pc-chg"></span><div class="pc-pair" style="font-size:12.5px;color:#8b93a7"></div></div><div class="pc-stats"></div></div>
+    el.innerHTML = `<div class="pc-top"><div><div class="pc-what"></div><span class="pc-price">–</span><span class="pc-chg"></span><div class="pc-pair" style="font-size:12.5px;color:#8b93a7"></div></div><div class="pc-stats"></div></div>
       <div class="pc-bar"><span class="pc-g" data-g="pool">${pools.map((p) => `<button data-v="${p.key}">${esc(p.label)}</button>`).join("")}</span>
         <span class="pc-sp"></span>
         <span class="pc-g" data-g="range">${["1D", "1W", "1M", "3M", "1Y", "All"].map((r) => `<button data-v="${r}">${r}</button>`).join("")}</span>
@@ -120,7 +123,7 @@
     const $ = (s) => el.querySelector(s);
     const chart = LW.createChart($(".pc-chart"), {
       autoSize: true,
-      layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11, attributionLogo: true },
+      layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: "rgba(35,40,56,0.6)" }, horzLines: { color: "rgba(35,40,56,0.6)" } },
       rightPriceScale: { borderColor: "#232838", scaleMargins: { top: 0.12, bottom: 0.26 } },
       timeScale: { borderColor: "#232838", timeVisible: true, secondsVisible: false, rightOffset: 4 },
@@ -243,7 +246,8 @@
       const ch = last != null && ago ? (last / ago - 1) * 100 : null;
       const cls = "pc-chg " + (ch == null ? "" : ch >= 0 ? "pc-up" : "pc-down"); if ($(".pc-chg").className !== cls) $(".pc-chg").className = cls;
       setText($(".pc-chg"), ch == null ? "" : `${ch >= 0 ? "+" : ""}${ch.toFixed(2)}% 24h`);
-      setText($(".pc-pair"), `1 ${o.base.symbol} in ${usd ? "US dollars" : o.quote.symbol} · ${p.label} pool`);
+      setText($(".pc-what"), `Price of 1 ${NAME[o.base.symbol] || o.base.symbol}`);
+      setText($(".pc-pair"), `in ${usd ? "US dollars" : NAME[o.quote.symbol] || o.quote.symbol}, from the ${p.label} pool`);
       const qUsd = usd ? usdOf(o.quote.symbol, now) : null;
       setHtml($(".pc-stats"), `<span>24h high <b>${fmt(hi, usd)}</b></span><span>24h low <b>${fmt(lo, usd)}</b></span>
         <span>24h volume <b>${fmtVol(usd && qUsd ? vol * qUsd : vol, usd ? "USD" : o.quote.symbol)}</b></span><span>24h trades <b>${n.toLocaleString()}</b></span>`);
