@@ -15,9 +15,9 @@
 <script src="orderTemplate.js?v=2135a1f1"></script>
 <script src="solcVersions.js?v=f07b4169"></script>
 <script src="compile.js?v=804862e7"></script>
-<script src="addresses.js?v=f3834b94"></script>
+<script src="addresses.js?v=372b3232"></script>
 <script src="verify.js?v=f4beb35f"></script>
-<script src="wallets.js?v=29ac11e3"></script>
+<script src="wallets.js?v=56df45bd"></script>
 </head>
 <body>
 <div class="wrap">
@@ -320,7 +320,7 @@ function showPattern() {
   note.style.color = "";
   box.append(patternNode(p.mask, p.pattern));
   const w = $("kind").value === "safe" ? Wallet.cur.weight || 1 : 1; // a wallet's address takes more hashes per try
-  const s = secondsFor(p.chars * 4) * w;
+  const s = secondsFor(p.chars * 4, w);
   note.textContent = `${plural(p.chars, "fixed character")}: ${aboutSpan(s)} on average for ${GPU_NAME}` + (w > 1 ? `, as this wallet's address (${w} hashes per try)` : "") + "." + (s > 60 * DAY ? " Very few miners could find this." : "");
   if (!$("notice").dataset.touched) $("notice").value = String(Math.min(180, Math.max(7, Math.ceil((3 * s) / DAY))));
 }
@@ -359,7 +359,7 @@ function showSimilar() {
   const want = p.chars * 4, near = State.orders.filter((o) => Math.abs(bitsOf(o.mask) - want) <= 4 && (o.fill || o.payment > 0n))
     .sort((a, b) => Math.abs(bitsOf(a.mask) - want) - Math.abs(bitsOf(b.mask) - want) || b.id - a.id).slice(0, 3);
   // A suggestion from what found orders paid per hour of work, once there are enough of them to go by
-  const rates = State.orders.filter((o) => o.fill).map((o) => Number(ethers.formatEther(o.fill.paid)) / Math.max(secondsFor(bitsOf(o.mask)) / 3600, 1 / 60)).sort((a, b) => a - b);
+  const rates = State.orders.filter((o) => o.fill).map((o) => Number(ethers.formatEther(o.fill.paid)) / Math.max(workSeconds(o) / 3600, 1 / 60)).sort((a, b) => a - b);
   if (rates.length >= 3) {
     const median = rates[Math.floor(rates.length / 2)], hours = Math.max(secondsFor(want) / 3600, 1 / 60), guess = median * hours;
     const shown = guess >= 1 ? guess.toFixed(2) : Number(guess.toPrecision(2)).toString();
@@ -617,9 +617,11 @@ function draw() {
 const forMe = (o) => !o.miners?.length || (!!App.user && o.miners.some((m) => same(m, App.user)));
 
 /** What an open order pays per hour of GPU work, in ether (0 for orders that are not open, or that you may not fill) */
-const payRate = (o) => (o.payment > 0n && forMe(o) ? Number(ethers.formatEther(o.payment)) / Math.max(secondsFor(bitsOf(o.mask)) / 3600, 1 / 3600) : 0);
+/** an order's average work on one GPU, counting a vanity wallet's extra hashes per try */
+const workSeconds = (o) => secondsFor(bitsOf(o.mask), o.recipe ? (recipeLogs.has(o.id) && recipeLogs.get(o.id) ? weightOfRecipe(recipeLogs.get(o.id).recipe) : 3) : 1);
+const payRate = (o) => (o.payment > 0n && forMe(o) ? Number(ethers.formatEther(o.payment)) / Math.max(workSeconds(o) / 3600, 1 / 3600) : 0);
 function rateText(o) {
-  const r = payRate(o), hours = secondsFor(bitsOf(o.mask)) / 3600;
+  const r = payRate(o), hours = workSeconds(o) / 3600;
   return hours < 1 / 60 ? "under a minute of work" : `about ${r >= 1 ? r.toFixed(2) : r.toPrecision(2)} ${CURRENCY} per hour of work`;
 }
 
@@ -697,7 +699,8 @@ function card(o) {
   else if (mine && !o.recipe) row("Contract", "Code not in this browser: launch with your backup file");
   row("Customer", link("/address/" + o.customer, mine ? "You" : short(o.customer)));
   if (o.payment > 0n) {
-    row("Difficulty", `${bits % 4 ? (bits / 4).toFixed(1) : bits / 4} characters, ${aboutSpan(secondsFor(bits))} for ${GPU_NAME}`);
+    const ow = o.recipe ? (wr ? weightOfRecipe(wr.recipe) : 3) : 1; // a wallet's address: more hashes per try (a Safe: 3)
+    row("Difficulty", `${bits % 4 ? (bits / 4).toFixed(1) : bits / 4} characters, ${aboutSpan(secondsFor(bits, ow))} on average for ${GPU_NAME}${ow > 1 ? ` (a wallet's address: ${ow} hashes per try)` : ""}`);
     if (o.miners?.length) { const v = el("span"); o.miners.forEach((m, i) => v.append(i ? ", " : "", link("/address/" + m, App.user && same(m, App.user) ? "You" : short(m)))); row("Only these miners", v); }
     row("For miners", forMe(o) ? rateText(o) : "private: only the miners named can fill it");
     const left = o.refundableAt - State.now;

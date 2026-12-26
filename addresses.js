@@ -1,6 +1,9 @@
 // Shared by the Orders page and its page for other chains: showing mined addresses, reading contract code, and choosing what to launch.
 "use strict";
-const GHS = 1.5, GPU_NAME = "one RTX 5070"; // what the time estimates assume
+// What the time estimates assume: one RTX 5070 running the B0x miner at full load, measured 2026-12-26.
+// GHS: tries a second at our own launcher's addresses. PERM_GHS: Keccak permutations a second on vanity-wallet
+// (recipe) addresses, which take `weight` permutations per try (a Safe: 3), so a wallet's try costs weight / PERM_GHS.
+const GHS = 0.575, PERM_GHS = 0.83, GPU_NAME = "one RTX 5070";
 const DAY = 86400;
 // No short-term cache: a read made just before a transaction must not be reused just after it
 const reader = rpcProvider();
@@ -22,7 +25,8 @@ function span(seconds) {
 }
 const bitsOf = (mask) => mask.toString(2).split("1").length - 1;
 const aboutSpan = (s) => (s < 1 ? "" : "about ") + span(s);
-const secondsFor = (bits) => 2 ** bits / (GHS * 1e9);
+/** average seconds to find a pattern of `bits` fixed bits; `weight` > 1 for a vanity wallet's address */
+const secondsFor = (bits, weight = 1) => (weight > 1 ? (2 ** bits * weight) / (PERM_GHS * 1e9) : 2 ** bits / (GHS * 1e9));
 
 /** The 40 digits of a mask and pattern as text, with the free ones as dots and the fixed ones highlighted */
 function patternNode(mask, pattern) {

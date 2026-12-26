@@ -39,6 +39,10 @@ function recipeWeight(flags, a, b, c, d, prefixBytes) {
   if (flags & RECIPE_FLAGS.create3) w += 1;
   return w;
 }
+/** The weight of a recipe as it is stored on chain (the RecipeOrdered event's bytes), or 1 if it cannot be read */
+function weightOfRecipe(raw) {
+  try { const [flags, , , a, b, c, d, prefixBytes] = WALLET_CODER.decode([RECIPE_TUPLE], raw)[0]; return recipeWeight(Number(flags), a, b, c, d, Number(prefixBytes)); } catch { return 1; }
+}
 function makeRecipe(flags, factory, codeHash, a = "0x", b = "0x", c = "0x", d = "0x", prefixBytes = 0, prefix = ethers.ZeroHash) {
   const recipe = WALLET_CODER.encode([RECIPE_TUPLE], [[flags, factory, codeHash, a, b, c, d, prefixBytes, prefix]]);
   return { recipe, hash: ethers.keccak256(recipe), weight: recipeWeight(flags, a, b, c, d, prefixBytes) };
