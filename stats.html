@@ -4,17 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x Stats</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
 <script src="chainlist.js?v=26deb063"></script>
 <script src="shops.js?v=bd394af9"></script>
 <script src="chains.js?v=76387bf1"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="app.js?v=8b02f189"></script>
 <script src="orderTemplate.js?v=2135a1f1"></script>
 <script src="solcVersions.js?v=f07b4169"></script>
-<script src="addresses.js?v=372b3232"></script>
+<script src="addresses.js?v=fd18a22b"></script>
 </head>
 <body>
 <div class="wrap">
@@ -125,7 +125,8 @@ async function refresh() {
 
     // staking: each vault's contents (all shares redeemed, exit fee included), rewards streaming now, and their yearly rate
     const box = el("div");
-    for (const p of VAULT_POOLS) {
+    // all three pools at once, so their reads travel together (folded into one Multicall3 call each round)
+    const cards = await Promise.all(VAULT_POOLS.map(async (p) => {
       const v = new ethers.Contract(p.vault, VAULT_ABI, P);
       const [ts, toks, fee] = await Promise.all([settle(v.totalSupply()), settle(v.getActiveTokens()), settle(v.exitFeeBps())]);
       const red = ts ? await settle(lensC.previewRedeem(p.vault, ts)) : null;
@@ -134,8 +135,9 @@ async function refresh() {
       const tvl = (n(a0, t0.decimals) * (pr.map[t0.address.toLowerCase()] ?? NaN)) + (n(a1, t1.decimals) * (pr.map[t1.address.toLowerCase()] ?? NaN));
       const today = Math.floor(Date.now() / 86400000);
       let daily = 0, parts = [];
-      for (const t of toks || []) {
-        const st = await settle(v.currentStream(t)); if (!st) continue;
+      const streams = await Promise.all((toks || []).map((t) => settle(v.currentStream(t))));
+      for (const [i, t] of (toks || []).entries()) {
+        const st = streams[i]; if (!st) continue;
         const [amt, from, to] = st.map(Number); if (!amt || today < from || today >= to) continue;
         const dec = DECIMALS[t.toLowerCase()] ?? 18, perDay = n(st[0], dec) / (to - from), price = pr.map[t.toLowerCase()];
         const sym = Object.values(TOKEN).find((x) => x.address?.toLowerCase() === t.toLowerCase())?.symbol || (t.toLowerCase() === CONFIG.usdc.toLowerCase() ? "USDC" : t.toLowerCase() === CONFIG.weth.toLowerCase() ? "WETH" : short(t));
@@ -150,8 +152,9 @@ async function refresh() {
       r("Rewards now", parts.length ? parts.join(" + ") + " a day" + (daily ? ` (${usd(daily)})` : "") : "none streaming today");
       r("Staking APR", isFinite(tvl) && tvl > 0 && daily ? num((daily * 365 / tvl) * 100, 2) + " % a year (today's rewards, not compounded)" : "-");
       r("Exit fee", fee != null ? Number(fee) / 100 + " %" : "-");
-      box.append(c);
-    }
+      return c;
+    }));
+    box.append(...cards);
     $("sPools").replaceChildren(...box.childNodes);
 
     // mining

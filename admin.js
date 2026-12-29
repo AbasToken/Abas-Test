@@ -55,7 +55,8 @@ function readContract(key) {
 }
 function writeContract(key) {
   const c = CONTRACTS.find((x) => x.key === key);
-  return new ethers.Contract(c.address(), ABIS[key], App.signer);
+  const runner = Admin.sendAs ? new SafeSender(Admin.sendAs.safe, Admin.sendAs.threshold, Admin.read) : App.signer;
+  return new ethers.Contract(c.address(), ABIS[key], runner);
 }
 async function tokenInfo(address) {
   const a = address.toLowerCase();
@@ -95,6 +96,9 @@ function duration(secs) {
   return group(secs) + " seconds";
 }
 function dateText(ts) { return new Date(Number(ts) * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC"); }
+/** Mining stats that are B0x amounts (18 decimals), and ones that are seconds per solution */
+const B0X_AMOUNTS = /^(YearlyInflation|RewardsAtTime|amtDaily|tokensMintedTotal|maxSupplyForEraTotal)$/;
+const PER_SOLUTION_SECONDS = /^(TimePerEpoch|epochTime)$/;
 
 /** Formats one value for display. Returns [main text, small text under it]. */
 async function show(name, type, value, ctx = {}) {
@@ -114,8 +118,10 @@ async function show(name, type, value, ctx = {}) {
     if (n === "BPS") return [group(v), "100% in basis points"];
     if (/Bps$/i.test(n)) return [Number(v) / 100 + "%", group(v) + " basis points"];
     if (PAGE_SET.percents?.test(n)) return [Number(v) / 10000 + "%", group(v) + " (1,000,000 = 100%)"];
+    if (B0X_AMOUNTS.test(n)) return [fmt(v, 18, 6) + " B0x", group(v) + " raw"];
+    if (PER_SOLUTION_SECONDS.test(n)) return [duration(v) + " per solution", group(v) + " seconds"];
     if (isDuration(n)) return [duration(v), group(v) + " seconds"];
-    if (/(Time|timestamp|^deadline|Since)$/i.test(n) && v > 1_000_000_000n) return [dateText(v), group(v)];
+    if (/(Time|timestamp|^deadline|Since)$/i.test(n) && v > 1_000_000_000n && v < 95_617_584_000n) return [dateText(v), group(v)];
     if (/(Day|^day|days_)$/i.test(n) && v > 10_000n && v < 200_000n) return [new Date(Number(v) * 86400000).toISOString().slice(0, 10), "UTC day " + group(v)];
     if (ctx.decimals !== undefined) return [fmt(v, ctx.decimals, 6) + (ctx.symbol ? " " + ctx.symbol : ""), group(v) + " raw"];
     if (isShares(n)) return [fmt(v, 13, 6) + " shares", group(v) + " raw (1 share unit = 1 unit of liquidity)"];
@@ -329,9 +335,9 @@ function fnBlock(key, fn) {
       clearStatus(status);
       try {
         const c = App.signer ? writeContract(key) : readContract(key);
-        const out = await c[fn.name].staticCall(...args(), { ...overrides(), from: App.user || undefined });
+        const out = await c[fn.name].staticCall(...args(), { ...overrides(), from: actor() || undefined });
         await showResult(out);
-        setStatus(status, "success", "Would succeed" + (App.user ? " from your address." : "."));
+        setStatus(status, "success", "Would succeed" + (Admin.sendAs ? " from the Safe." : App.user ? " from your address." : "."));
       } catch (e) { setStatus(status, "error", "Would fail: " + errorText(e)); }
     });
     sim.className = "secondary small";
@@ -370,20 +376,20 @@ function button(text, onClick) {
 async function loadRoles() {
   Admin.roles = {};
   if (!App.user) return;
-  const me = App.user.toLowerCase();
+  const me = actor().toLowerCase();
   try {
     const list = [];
     for (const c of CONTRACTS.filter((x) => x.kind)) {
       const k = readContract(c.key);
       const [owner, manager, exempt] = await Promise.all([
-        k.owner(), k.isFeeManager(App.user), PAGE_SET.exempt ? PAGE_SET.exempt(k, App.user) : false,
+        k.owner(), k.isFeeManager(actor()), PAGE_SET.exempt ? PAGE_SET.exempt(k, actor()) : false,
       ]);
       Admin.roles[c.key] = { owner: owner.toLowerCase() === me, manager, exempt };
       if (Admin.roles[c.key].owner) list.push(c.title + " owner");
       if (manager) list.push(c.title + " fee manager");
       if (exempt) list.push(c.title + " fee-exempt swapper");
     }
-    $("myRoles").textContent = list.length ? list.join(", ") : "none (you can call the functions marked Anyone)";
+    $("myRoles").textContent = (Admin.sendAs ? "As the Safe: " : "") + (list.length ? list.join(", ") : "none (you can call the functions marked Anyone)");
   } catch { $("myRoles").textContent = "-"; }
 }
 function hasRole(key, role) {
@@ -393,6 +399,76 @@ function hasRole(key, role) {
   if (role === "manager") return r.owner || r.manager;
   if (role === "self") return r.manager;
   return false;
+}
+
+/* ---------- sending through a Safe ---------- */
+// The contracts' owner is usually a Safe. "Send as" picks it: every Send then goes through the Safe, from the connected
+// wallet, which must be one of its owners. With 1 signature needed it is one transaction (the owner's own approval,
+// no signing); with more, the page saves a file for Safe's Transaction Builder, where the other owners sign.
+const SAFE_ABI = ["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)", "function nonce() view returns (uint256)",
+  "function VERSION() view returns (string)",
+  "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)"];
+const SAFE_APP_PREFIX = { 1: "eth", 11155111: "sep", 10: "oeth", 8453: "base", 42161: "arb1", 137: "matic", 100: "gno", 56: "bnb" };
+/** The address the page acts as: the chosen Safe, or the wallet */
+const actor = () => Admin.sendAs?.safe || App.user;
+class SafeSender extends ethers.AbstractSigner {
+  constructor(safe, threshold, provider) { super(provider); this.safe = safe; this.threshold = threshold; }
+  async getAddress() { return this.safe; }
+  connect(provider) { return new SafeSender(this.safe, this.threshold, provider); }
+  async signTransaction() { throw new Error("A Safe does not sign transactions."); }
+  async signMessage() { throw new Error("A Safe does not sign messages here."); }
+  async signTypedData() { throw new Error("A Safe does not sign messages here."); }
+  async sendTransaction(tx) {
+    const to = await ethers.resolveAddress(tx.to), value = BigInt(tx.value || 0), data = tx.data || "0x";
+    if (this.threshold > 1n) { safeBuilderFile(this.safe, to, value, data); throw new Error(`Not sent: this Safe needs ${this.threshold} signatures. A file for Safe's Transaction Builder was downloaded: open the Safe app, Apps, Transaction Builder, and drop it in; then the owners sign there.`); }
+    // the owner's approval as its signature: the Safe accepts it because the owner sends the transaction itself (v = 1)
+    const sig = ethers.concat([ethers.zeroPadValue(App.user, 32), ethers.ZeroHash, "0x01"]);
+    const safe = new ethers.Contract(this.safe, SAFE_ABI, App.signer);
+    const args = [to, value, data, 0, 0, 0, 0, ethers.ZeroAddress, ethers.ZeroAddress, sig];
+    try { await safe.execTransaction.staticCall(...args, { value }); } catch (e) { throw new Error("The Safe would refuse this, so nothing was sent: " + errorText(e)); }
+    return safe.execTransaction(...args, { value });
+  }
+}
+function safeBuilderFile(safe, to, value, data) {
+  const file = { version: "1.0", chainId: String(CONFIG.chainId), createdAt: Date.now(),
+    meta: { name: "B0x admin", description: "Made by the B0x admin page", txBuilderVersion: "1.16.5", createdFromSafeAddress: safe, createdFromOwnerAddress: App.user || "" },
+    transactions: [{ to, value: value.toString(), data, contractMethod: null, contractInputsValues: null }] };
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: "application/json" }));
+  a.download = `B0x-admin_${safe.slice(0, 10)}_${Date.now()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+/** Finds the Safes among the contracts' owners that the wallet is an owner of, and offers them as "Send as" */
+async function loadSendAs() {
+  let box = $("sendAsRow");
+  if (!box) {
+    box = document.createElement("div"); box.className = "row"; box.id = "sendAsRow";
+    box.innerHTML = '<span class="label">Send as</span><span class="value"><select id="sendAs"></select><div class="small-note" id="sendAsNote"></div></span>';
+    $("walletConnected").append(box);
+    $("sendAs").addEventListener("change", async () => { setSendAs($("sendAs").value); await loadRoles(); await refreshCurrent(false); });
+  }
+  const sel = $("sendAs"); sel.textContent = ""; sel.append(new Option("This wallet, " + App.user, ""));
+  Admin.safes = {};
+  const owners = new Set([CONFIG.owner].filter(Boolean).map((x) => x.toLowerCase()));
+  for (const c of CONTRACTS) { try { if (!c.address()) continue; owners.add((await readContract(c.key).owner()).toLowerCase()); } catch {} }
+  for (const o of owners) {
+    try {
+      if ((await Admin.read.getCode(o)) === "0x") continue;
+      const s = new ethers.Contract(o, SAFE_ABI, Admin.read), [list, t] = await Promise.all([s.getOwners(), s.getThreshold()]);
+      if (!list.some((x) => x.toLowerCase() === App.user.toLowerCase())) continue;
+      const a = ethers.getAddress(o); Admin.safes[a] = { threshold: t, count: list.length };
+      sel.append(new Option(`The Safe ${a} (${t} of ${list.length}; you are an owner)`, a));
+    } catch {}
+  }
+  const first = Object.keys(Admin.safes)[0];
+  sel.value = first || ""; setSendAs(sel.value);
+}
+function setSendAs(safe) {
+  Admin.sendAs = safe ? { safe, threshold: Admin.safes[safe].threshold } : null;
+  const n = $("sendAsNote"), pre = SAFE_APP_PREFIX[Number(CONFIG.chainId)];
+  if (!n) return;
+  n.textContent = !safe ? "Sends from your wallet itself." : Admin.sendAs.threshold > 1n
+    ? `Each Send saves a file for Safe's Transaction Builder (the Safe needs ${Admin.sendAs.threshold} signatures).`
+    : "Each Send goes through the Safe, from your wallet: one transaction, no Safe website needed.";
+  if (safe && pre) { const a = document.createElement("a"); a.href = `https://app.safe.global/home?safe=${pre}:${safe}`; a.target = "_blank"; a.rel = "noopener"; a.textContent = " Open it in the Safe app"; n.append(a); }
 }
 
 /* ---------- overviews ---------- */
@@ -730,6 +806,7 @@ function setupDevTools() {
 
 App.onConnect = async () => {
   Admin.rightChain = true;
+  try { await loadSendAs(); } catch (e) { console.warn("Send as:", e); }
   await loadRoles();
   await refreshCurrent(false);
 };

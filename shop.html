@@ -4,19 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x Address Shop</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
 <script src="chainlist.js?v=26deb063"></script>
 <script src="shops.js?v=bd394af9"></script>
 <script src="chains.js?v=76387bf1"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="app.js?v=8b02f189"></script>
 <script src="orderTemplate.js?v=2135a1f1"></script>
 <script src="solcVersions.js?v=f07b4169"></script>
-<script src="compile.js?v=804862e7"></script>
-<script src="addresses.js?v=372b3232"></script>
-<script src="verify.js?v=f4beb35f"></script>
+<script src="compile.js?v=5a79e76a"></script>
+<script src="addresses.js?v=fd18a22b"></script>
+<script src="verify.js?v=08c1f9ad"></script>
 <script src="anychain.js?v=8158c1d3"></script>
 </head>
 <body>
@@ -51,6 +51,11 @@
     <label for="chain">Chain</label>
     <select id="chain"></select>
     <div class="small-note">Every chain has its own shop with its own addresses.</div>
+    <div id="shopAddrBox" style="margin-top:10px">
+      <label>This chain's shop address: what the miner needs</label>
+      <code id="shopAddr" style="display:block; word-break:break-all; user-select:all"></code>
+      <div class="small-note" id="shopAddrNote"></div>
+    </div>
     <div id="setup" class="hidden">
       <div class="status show info" id="setupWhy"></div>
       <button class="primary" id="setupBtn" disabled>Connect wallet to launch it</button>
@@ -230,7 +235,7 @@ function card(x) {
   const row = (label, value) => { const r = el("div", "row"), v = el("span", "value"); v.append(value); r.append(el("span", "label", label), v); c.append(r); };
   if (x.rare.bits >= 12) row("Work to find", aboutSpan(secondsFor(x.rare.bits)) + " for " + GPU_NAME);
   if (!x.launched) row("Owner", link("/address/" + x.owner, mine ? "You" : same(x.owner, x.miner) ? short(x.owner) + " (found it)" : short(x.owner)));
-  if (x.launched) c.append(verifyBox(x.address));
+  if (x.launched) { c.append(verifyBox(x.address)); const links = el("div", "card-links"); c.append(links); addSafeLinks(links, x.address).catch(() => {}); }
   if (State.onNetwork && !x.launched) actions(c, x, mine);
   return c;
 }
@@ -367,6 +372,13 @@ $("allPriceBtn").addEventListener("click", () => {
 }); $("addBtn").addEventListener("click", addFinds);
 chainPicker($("chain"), [...CHAINS.keys()], true);
 for (const x of document.querySelectorAll(".chainName")) x.textContent = CHAIN_NAME;
+if (CONFIG.shop) {
+  $("shopAddr").textContent = CONFIG.shop; addCopy($("shopAddr"));
+  const home = CHAINS.get(Number(HOME.chainId))?.[0] || "the home chain", n = $("shopAddrNote");
+  n.append("To mine addresses for " + CHAIN_NAME + "'s shop, put this in the miner: ", el("code", "", '"shopAddress"'), " under ", el("code", "", '"vanity"'), " in ",
+    el("code", "", "B0xToken.conf"), ", or ", el("code", "", "--shop"), " for ", el("code", "", "script/mine.py"), ". The miner still mines B0x on " + home
+    + (Number(HOME.chainId) === Number(CONFIG.chainId) ? "." : "; what it finds for this shop can only be sold and launched on " + CHAIN_NAME + "."));
+} else $("shopAddrBox").classList.add("hidden");
 $("minerCommand").textContent = `script/mine.py --rpc-url ${HOME.rpc} --mining ${HOME.mining} --shop ${CONFIG.shop || "0x..."} --signer "--keystore FILE --password-file FILE"`;
 addCopy($("minerCommand"), "Copy command");
 if (Number(CONFIG.chainId) !== 1) setStatus($("siteNote"), "info", `This is ${NETWORK_NAME}. Nothing here has real value.`);

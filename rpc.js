@@ -52,14 +52,79 @@ async function rpcFetchChainlist(chainId) {
 // An answer that means "this RPC can't serve you now", as opposed to a real answer (a revert is a real answer)
 const RPC_BUSY = /rate.?limit|too many requests|capacity|exceeded|limit reached|unavailable|temporarily|timeout|timed out|overloaded|internal error|header not found|backend|upstream|bad gateway|try again|quota|daily request|plan|unauthori[sz]ed|api key|authenticate|forbidden|batch/i;
 
+// Multicall3, at the same address on nearly every chain: many reads in one eth_call
+const MC3_ADDR = "0xcA11bde05977b3631167028862bE2a173976CA11";
+const MC3_IFACE = new ethers.Interface(["function aggregate3((address target, bool allowFailure, bytes callData)[] calls) payable returns ((bool success, bytes returnData)[])",
+  "function getEthBalance(address addr) view returns (uint256 balance)"]);
+const RPC_MERGE_MAX = 50;  // reads per Multicall3 call: well inside the gas public RPCs give one eth_call
+let RPC_MC_ID = 1;
+const RPC_NO_MERGE = (() => { try { return localStorage.getItem("b0x.multicall") === "off"; } catch { return false; } })();
+/** A read that gives the same answer through Multicall3: no sender (msg.sender would change), no value, no overrides */
+function rpcMergeable(item) {
+  const p = item && item.params;
+  if (item.method === "eth_getBalance" && Array.isArray(p) && typeof p[0] === "string" && p.length <= 2)
+    return { item, tag: String(p[1] ?? "latest"), target: MC3_ADDR, data: MC3_IFACE.encodeFunctionData("getEthBalance", [p[0]]), balance: true };
+  if (item.method !== "eth_call" || !Array.isArray(p) || p.length > 2 || !p[0] || typeof p[0] !== "object") return null;
+  const tx = p[0];
+  if (!tx.to || tx.from || (tx.value && BigInt(tx.value) !== 0n) || tx.to.toLowerCase() === MC3_ADDR.toLowerCase()) return null;
+  if (Object.keys(tx).some((k) => !["to", "data", "input", "chainId"].includes(k))) return null;
+  return { item, tag: String(p[1] ?? "latest"), target: tx.to, data: tx.data || tx.input || "0x" };
+}
+
 /** An ethers provider over many RPCs */
 class FailoverProvider extends ethers.JsonRpcApiProvider {
   constructor(chainId, opts = {}) {
-    super(ethers.Network.from(Number(chainId)), { staticNetwork: ethers.Network.from(Number(chainId)), batchMaxCount: opts.batchMaxCount ?? 20, cacheTimeout: opts.cacheTimeout ?? -1 });
+    super(ethers.Network.from(Number(chainId)), { staticNetwork: ethers.Network.from(Number(chainId)), batchMaxCount: opts.batchMaxCount ?? 100, cacheTimeout: opts.cacheTimeout ?? -1 });
     this.chain = Number(chainId); this.timeoutMs = opts.timeout || 12000;
   }
   _getConnection() { return new ethers.FetchRequest(this.current || rpcList(this.chain)[0] || "about:blank"); }
+  /** Reads made at the same moment travel together (ethers gathers them for a few milliseconds). Of those, plain reads
+   *  (eth_call with no sender, eth_getBalance) are folded into one Multicall3 call, so 30 reads cost the RPC 1 request,
+   *  not 30. A revert comes back exactly as it would alone; anything Multicall3 can't answer is asked on its own. */
   async _send(payload) {
+    if (!Array.isArray(payload) || payload.length < 2 || RPC_NO_MERGE) return this._sendRaw(payload);
+    const groups = new Map(); // block tag -> [{ item, target, data, balance }]
+    for (const item of payload) {
+      const m = rpcMergeable(item); if (!m) continue;
+      const g = groups.get(m.tag) || []; g.push(m); groups.set(m.tag, g);
+    }
+    const merged = [...groups.values()].filter((g) => g.length >= 2);
+    if (!merged.length || !(await this.hasMulticall())) return this._sendRaw(payload);
+    const folded = new Set(), packs = [];
+    for (const g of merged) for (let i = 0; i < g.length; i += RPC_MERGE_MAX) {
+      const part = g.slice(i, i + RPC_MERGE_MAX); if (part.length < 2) continue;
+      part.forEach((m) => folded.add(m.item));
+      packs.push({ part, req: { jsonrpc: "2.0", id: "mc" + (RPC_MC_ID++), method: "eth_call",
+        params: [{ to: MC3_ADDR, data: MC3_IFACE.encodeFunctionData("aggregate3", [part.map((m) => [m.target, true, m.data])]) }, part[0].tag] } });
+    }
+    const rest = payload.filter((x) => !folded.has(x));
+    const answers = await this._sendRaw([...rest, ...packs.map((p) => p.req)]);
+    const byId = new Map(answers.map((a) => [String(a.id), a])), out = rest.map((x) => byId.get(String(x.id)));
+    const again = []; // reads to ask on their own: the whole pack failed, or one ran out of gas inside it
+    for (const { part, req } of packs) {
+      const a = byId.get(String(req.id)); let res = null;
+      try { if (a && a.result) res = MC3_IFACE.decodeFunctionResult("aggregate3", a.result)[0]; } catch {}
+      part.forEach((m, k) => {
+        const r = res && res[k];
+        if (!r || (!r.success && r.returnData === "0x")) return again.push(m.item);
+        if (!r.success) return out.push({ jsonrpc: "2.0", id: m.item.id, error: { code: 3, message: "execution reverted", data: r.returnData } });
+        out.push({ jsonrpc: "2.0", id: m.item.id, result: m.balance ? ethers.toQuantity(ethers.AbiCoder.defaultAbiCoder().decode(["uint256"], r.returnData)[0]) : r.returnData });
+      });
+    }
+    if (again.length) out.push(...await this._sendRaw(again));
+    return out;
+  }
+  /** Whether this chain has Multicall3 (asked once, remembered for a week) */
+  hasMulticall() {
+    const key = "b0x.mc3." + this.chain;
+    try { const x = JSON.parse(localStorage.getItem(key) || "null"); if (x && Date.now() - x.at < 7 * 86400000) return Promise.resolve(x.has); } catch {}
+    return (this._mc3 ||= this._sendRaw({ jsonrpc: "2.0", id: "mc3", method: "eth_getCode", params: [MC3_ADDR, "latest"] }).then((j) => {
+      const has = typeof j[0]?.result === "string" && j[0].result.length > 2;
+      try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), has })); } catch {}
+      return has;
+    }, () => false));
+  }
+  async _sendRaw(payload) {
     const body = JSON.stringify(payload), st = rpcState(this.chain);
     let urls = rpcList(this.chain), tried = new Set(), last = null, fetchedList = false;
     for (let round = 0; round < 2; round++) {

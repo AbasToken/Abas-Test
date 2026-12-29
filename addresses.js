@@ -153,7 +153,7 @@ function readArtifact(text, fileName = "") {
   text = text.trim();
   if (!text.startsWith("{")) return { bytecode: text.replace(/\s+/g, ""), abi: null, name: fileName };
   const j = JSON.parse(text);
-  const bytecode = j.bytecode?.object ?? j.bytecode ?? j.evm?.bytecode?.object ?? j.code ?? j.bin;
+  const bytecode = j.bytecode?.object ?? j.bytecode ?? j.evm?.bytecode?.object ?? j.code ?? j.creationCode ?? j.bin;   // creationCode: this site's launch backups
   if (typeof bytecode !== "string" || !bytecode) throw new Error("No creation code in that file. Foundry keeps it in out/<File>.sol/<Contract>.json, Hardhat in artifacts/.");
   return { bytecode: bytecode.startsWith("0x") ? bytecode : "0x" + bytecode, abi: Array.isArray(j.abi) ? j.abi : null, name: j.contractName || fileName.replace(/\.json$/, "") };
 }
@@ -210,8 +210,8 @@ function addArtifactLoader(area, changed, place = area) {
         const id = built.contracts.length === 1 ? guess.id : await askChoice(progress, "Which contract will you launch?", built.contracts.map((c) => c.id), guess.id);
         if (!id) { progress.textContent = ""; return; }
         const c = built.contracts.find((x) => x.id === id);
-        art = { bytecode: c.bytecode, abi: c.abi, name: c.name, source: { input: built.input, compiler: built.compiler, id } };
-        progress.textContent = `Compiled ${c.name} with Solidity ${built.compiler.replace(/^v/, "")}, EVM ${evm.value}, optimizer ${r > 0 ? r + " runs" : "off"}${built.checked ? " (the compiler matched soliditylang.org's published fingerprint)" : ""}. The page keeps the source and these settings, to publish the source later.`;
+        art = { bytecode: c.bytecode, abi: c.abi, name: c.name, source: { input: built.input, compiler: built.compiler, id, ...(Object.keys(built.libraries || {}).length ? { libraries: built.libraries } : {}) } };
+        progress.textContent = `Compiled ${c.name} with Solidity ${built.compiler.replace(/^v/, "")}, EVM ${evm.value}, optimizer ${r > 0 ? r + " runs" : "off"}${built.checked ? " (the compiler matched soliditylang.org's published fingerprint)" : ""}${Object.keys(built.libraries || {}).length ? ", with " + Object.entries(built.libraries).map(([k, v]) => `${k} ${v}`).join(", ") : ""}. The page keeps the source and these settings, to publish the source later.`;
       } else art = readArtifact(await files[0].text(), files[0].name);
     } catch (e) { progress.textContent = ""; dl.classList.add("hidden"); fields.append(el("div", "status show error", errorText(e))); return; }
     finally { btn.disabled = false; }
@@ -327,6 +327,8 @@ function launchOwners(text, what = "owner") {
 }
 async function needCode(a, what) { if ((await reader.getCode(a)) === "0x") throw new Error(`${what} is not on this network.`); }
 const SAFE_LAUNCH_VERSIONS = {
+  v150l2: ["Safe 1.5.0 L2 (newest; every chain, Ethereum included)", "0x14F2982D601c9458F93bd70B218933A6f8165e7b", "0xEdd160fEBBD92E350D4D398fb636302fccd67C7e", "0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4"],
+  v150: ["Safe 1.5.0 (newest; Ethereum, a little less gas per transaction)", "0x14F2982D601c9458F93bd70B218933A6f8165e7b", "0xFf51A5898e281Db6DfC7855790607438dF2ca44b", "0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4"],
   v141l2: ["Safe 1.4.1 L2 (every chain, Ethereum included)", "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67", "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762", "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99"],
   v141: ["Safe 1.4.1 (Ethereum, a little less gas per transaction)", "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67", "0x41675C099F32341bf84BFc5382aF534df5C7461a", "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99"],
   v130l2: ["Safe 1.3.0 L2 (older)", "0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2", "0x3E5c63644E683549055b9Be8653de26E0B4CD36E", "0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4"],
@@ -497,13 +499,81 @@ function pickOrderFile() {
   });
 }
 
+/* ---------- outside-factory orders: how a factory takes the salt and the code ---------- */
+/** How each known factory takes a salt and creation code. Others: the customer picks the call. */
+const FACTORY_CALLS = {
+  raw: { name: "salt, then the code (no function)", data: (salt, code) => ethers.concat([salt, code]) },
+  safeCreate2: { name: "safeCreate2(bytes32 salt, bytes code)", data: (salt, code) => new ethers.Interface(["function safeCreate2(bytes32,bytes)"]).encodeFunctionData("safeCreate2", [salt, code]) },
+  deploy: { name: "deploy(bytes32 salt, bytes code)", data: (salt, code) => new ethers.Interface(["function deploy(bytes32,bytes)"]).encodeFunctionData("deploy", [salt, code]) },
+};
+const KNOWN_FACTORIES = { // the same address on most chains
+  "0x4e59b44847b379578588920ca78fbf26c0b4956c": { label: "the public CREATE2 factory", call: "raw" },
+  "0x0000000000ffe8b47b3e2130213b802212439497": { label: "the protected factory (ImmutableCreate2Factory)", call: "safeCreate2", senderMustMatch: true },
+};
+/* ---------- Safes: links to manage one in the Safe app ---------- */
+// Safe's own short chain names (EIP-3770), only chains the Safe app runs on
+const SAFE_SHORT = { 1: "eth", 11155111: "sep", 10: "oeth", 8453: "base", 84532: "basesep", 42161: "arb1", 137: "matic", 100: "gno", 56: "bnb",
+  43114: "avax", 59144: "linea", 534352: "scr" };
+const safeSeen = new Map();
+/** Whether a Safe is live at this address (asks once per address) */
+function isSafeAt(address, provider = reader) {
+  const k = String(address).toLowerCase();
+  if (!safeSeen.has(k)) safeSeen.set(k, (async () => {
+    const s = new ethers.Contract(address, ["function getThreshold() view returns (uint256)", "function getOwners() view returns (address[])", "function VERSION() view returns (string)"], provider);
+    try { const [t, o, v] = await Promise.all([s.getThreshold(), s.getOwners(), s.VERSION()]); return t > 0n && o.length > 0 && /^1\./.test(v); } catch { return false; }
+  })().then((x) => { if (!x) safeSeen.delete(k); return x; }));   // not a Safe yet: ask again later, it may be deployed by then
+  return safeSeen.get(k);
+}
+/** Links to a Safe in the Safe app: its settings (owners, signatures needed) and its home page */
+function safeLinks(address, chainId = Number(CONFIG.chainId)) {
+  const pre = SAFE_SHORT[Number(chainId)], box = el("span", "safe-links card-links");
+  if (!pre) { box.append(el("span", "small-note", "The Safe app does not run on this chain yet; manage this Safe with any Safe-compatible tool.")); return box; }
+  const a = el("a", "maxlink", "Manage it in the Safe app: owners and signatures"); a.href = `https://app.safe.global/settings/setup?safe=${pre}:${address}`;
+  const b = el("a", "maxlink", "Its Safe app home page"); b.href = `https://app.safe.global/home?safe=${pre}:${address}`;
+  for (const x of [a, b]) { x.target = "_blank"; x.rel = "noopener"; }
+  box.append(a, b); return box;
+}
+/** Adds the Safe app links under `container` if a Safe is live at the address */
+async function addSafeLinks(container, address, chainId, provider) {
+  if (!address || container.querySelector(".safe-links")) return;
+  if (await isSafeAt(address, provider)) container.append(safeLinks(address, chainId));
+}
+
 /** What was launched at an address for "any contract", remembered in this browser to help verify it later */
 const anyKey = (mined) => "b0x.any." + CONFIG.chainId + "." + mined.toLowerCase();
 function savedAny(mined) { try { return JSON.parse(localStorage.getItem(anyKey(mined))); } catch { return null; } }
 
+/** Whether creation code can run SELFDESTRUCT (opcode 0xff), skipping PUSH data and Solidity's metadata */
+function hasSelfdestruct(code) {
+  const c = ethers.getBytes(code);
+  for (let i = 0; i < c.length; i++) {
+    const o = c[i];
+    if (o === 0xa2 && c[i + 1] === 0x64 && c[i + 2] === 0x69 && c[i + 3] === 0x70 && c[i + 4] === 0x66 && c[i + 5] === 0x73) { i += 52; continue; } // a2 64 "ipfs": metadata
+    if (o >= 0x60 && o <= 0x7f) { i += o - 0x5f; continue; }
+    if (o === 0xff) return true;
+  }
+  return false;
+}
+/** Whether a chain has EIP-6780 (Cancun or later: a live contract can no longer be deleted). Tried, not guessed: TLOAD came in the
+ *  same upgrade, so a call running PUSH1 0, TLOAD only works where EIP-6780 holds. Asked once per chain. */
+const eip6780Seen = new Map();
+function hasEip6780(provider) {
+  const k = provider;
+  if (!eip6780Seen.has(k)) eip6780Seen.set(k, (async () => {
+    try { await provider.send("eth_call", [{ data: "0x60005c5000" }, "latest"]); return true; }
+    catch (e) { return /opcode|not ?activated|not defined|undefined instruction|bad instruction|invalid/i.test(String(e?.message || e)) ? false : true; } // another error: unknown, no warning
+  })());
+  return eip6780Seen.get(k);
+}
 /** Launches code at an ordered address on this page's chain. `any`: the order left the contract open. */
 async function launchAt(status, { challenge, salt, mined }, { code, label, value = 0n, source }, any) {
   const launcher = new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, App.signer), method = any ? launcher.launchAny : launcher.launch;
+  if (any && hasSelfdestruct(code) && !(await hasEip6780(App.signer.provider))) {
+    const net = (await App.signer.provider.getNetwork()).chainId;
+    if (!(await askConfirm(status, `Careful: this contract can self-destruct, and chain ${net} does not have EIP-6780 (Ethereum's 2024 rule that a live contract can never be deleted). `
+      + "Launched this way (any contract), the address does not depend on the code: after it self-destructs, your wallet could launch different code at the same address, "
+      + "and people who trusted the old code would never see the change. If that is not your plan, cancel and remove the self-destruct, or order this exact code instead.", "Launch anyway"))) throw new Error("Not launched.");
+  }
   setStatus(status, "info", "Checking that your contract can launch...");
   let at; try { at = await method.staticCall(challenge, salt, code, { value }); } catch (e) { throw new Error("This contract would fail to launch, so nothing was sent: " + errorText(e)); }
   if (!same(at, mined)) throw new Error("This would not land at the ordered address.");

@@ -49,6 +49,17 @@ function downloadLaunch(address, txHash) {
   a.download = `B0x-launch_${clean(rec.label)}_${ethers.getAddress(address)}_${clean(CHAIN_NAME)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/** The source in one of this site's backup files (a launch backup or an order file): { input (text), id, compiler }, or null */
+function sourceOfBackup(j) {
+  const v = j?.verify;
+  if (v?.standardJsonInput && v.contractName) {
+    const input = typeof v.standardJsonInput === "string" ? v.standardJsonInput : JSON.stringify(v.standardJsonInput);
+    return { input, id: v.contractName, compiler: v.compilerVersion || inspectCode(j.creationCode || j.code || "0x")?.full || null };
+  }
+  if (j?.source?.input && j.source.id) return { input: typeof j.source.input === "string" ? j.source.input : JSON.stringify(j.source.input), id: j.source.id, compiler: j.source.compiler || null };
+  return null;
+}
+
 /** Addresses launched a moment ago in this tab: their source box opens by itself, once */
 function justLaunched(address, add) {
   try {
@@ -120,7 +131,10 @@ async function etherscanVerify(key, address, stdJson, compiler, id, args) {
 
 /** What to verify at an address: { source, compiler, id, args, code, any, label } from what this browser remembers or what the chain shows */
 async function whatToVerify(address) {
-  const rec = launchRecord(address), t = templateOf(rec?.code);
+  let rec = launchRecord(address);
+  // a launch recorded without its source, while the order kept it (compiled here when ordering): take it from there
+  if (rec && !rec.source && rec.code && typeof savedCode === "function") { const kept = savedCode(ethers.keccak256(rec.code)); if (kept?.source) rec = { ...rec, source: kept.source }; }
+  const t = templateOf(rec?.code);
   if (t) return { ...rec, template: t, source: t.source, compiler: TEMPLATE_COMPILER, id: t.id, args: rec.code.slice(t.code.length) };
   if (rec?.source) { const found = inspectCode(rec.code); return { ...rec, known: true, source: rec.source.input, compiler: rec.source.compiler, id: rec.source.id, args: found?.args || "" }; }
   if (rec) { const found = inspectCode(rec.code); return { ...rec, compiler: found?.full, args: found?.args || "" }; }
@@ -158,15 +172,29 @@ function verifyBox(address) {
       const impl = ethers.getAddress("0x" + proxy[1]);
       return line("This is a minimal proxy: explorers recognise it by themselves and show the code of the contract behind it, ", EXPLORER ? out(EXPLORER + "/address/" + impl + "#code", impl) : impl, ". Publish that contract's source if it is not shown yet.");
     }
+    // A Safe: its proxy is Safe's own published code, which explorers match by themselves (Etherscan shows it as SafeProxy)
+    if (typeof isSafeAt === "function" && (await isSafeAt(address))) {
+      return line("Nothing to publish: this is a Safe. Its code is Safe's own proxy, published long ago, and explorers match it by themselves (Etherscan shows it as SafeProxy). ",
+        EXPLORER ? out(EXPLORER + "/address/" + address + "#code", "See it on the explorer") : "", ". Manage its owners and signatures with the Safe app links.");
+    }
     const what = await whatToVerify(address), sourcify = await sourcifyHas(CONFIG.chainId);
     const done = sourcify && (await sourcifyStatus(address));
+    if (!done && !what?.template && !what?.known) { // the page does not have the source: one of this site's backups does
+      const p = line(what ? "This page does not have this contract's source. " : "This browser did not launch it, so it does not have its code or source. ",
+        "Your backup file of the launch or the order (B0x-launch_….json, B0x-order….json) has them when the code was compiled on this site: ");
+      p.append(button("Load my backup file", async () => {
+        const src = await loadBackup(); downloadStdJson(src);
+        await redrawAll();   // clears the message, so it is said after
+        setStatus(status, "success", `Loaded ${src.id} from the backup: its Standard-JSON input file was downloaded too, and the steps below now use it.`);
+      }));
+    }
     line(el("b", "", "1. Sourcify"), " (free, no account)");
     if (done) {
       line("Verified: its source code is public. ", out(`https://repo.sourcify.dev/${CONFIG.chainId}/${address}`, "See it on Sourcify"), ". Blockscout, Routescan and other explorers show it from there.");
     } else if (!sourcify) {
       line(`Sourcify does not cover ${CHAIN_NAME} yet. Use your explorer's own verify page below.`);
     } else {
-      line(what?.template || what?.known || !what ? "One click: the page already has the source code and settings of the contract you launched." : "Choose your Standard-JSON input file: your compiler or tool writes it when it builds the contract (Foundry: forge verify-contract --show-standard-json-input; Hardhat: build-info).");
+      line(what?.template || what?.known || !what ? "One click: the page already has the source code and settings of the contract you launched." : "Choose your Standard-JSON input file: your compiler or tool writes it when it builds the contract (Foundry: forge verify-contract --show-standard-json-input; Hardhat: build-info). This site's backup of your launch or order (B0x-launch_….json, B0x-order….json) works too, when the code was compiled here.");
       const sourcifyBtn = button("Verify on Sourcify", async () => {
         setStatus(status, "info", "Sending the source code to Sourcify...");
         let r;
@@ -186,7 +214,7 @@ function verifyBox(address) {
 
   async function ownSource(what) {
     if (!what.compiler) throw new Error("This page cannot read the compiler version from the code. Use your explorer's verify page.");
-    const s = await pickStdJson(what.label); return sourcifyVerify(address, s.json, what.compiler, s.id);
+    const s = await pickStdJson(what.label); return sourcifyVerify(address, s.json, s.compiler || what.compiler, s.id);
   }
 
   async function etherscanPart(what) {
@@ -205,7 +233,7 @@ function verifyBox(address) {
     const page = out(explorer + "/address/" + address + "#code", "See it on Etherscan");
     if (es.paid) line(el("b", "", "Etherscan's free key does not cover " + CHAIN_NAME + ": it needs a paid plan."), " Step 1 already makes the source public. With a paid key, the buttons below work.");
 
-    if (!what) return line("This browser did not launch it, so it does not have the code. Open this page where you launched it, or verify by hand on ", page, ".");
+    if (!what) return line("This browser did not launch it, so it does not have the code. Use \"Load my backup file\" at the top, open this page where you launched it, or verify by hand on ", page, ".");
     if (!what.template && !what.compiler) return line("Use Etherscan's verify page with your own source code: ", page, ".");
 
     if (!what.any && what.code) {
@@ -250,9 +278,11 @@ function verifyBox(address) {
     const rows = el("div"), say = (...parts) => { const p = el("p"); p.style.margin = "6px 0"; p.append(...parts); rows.append(p); return p; };
     const field = (label, value, note = "") => {
       const r = el("div"); r.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0";
-      const v = el("code", "", value.length > 90 ? value.slice(0, 44) + "…" + value.slice(-40) : value); v.style.wordBreak = "break-all";
+      // always the whole value, never shortened: a long one gets its own box (wraps, scrolls past a few lines, one click selects all)
+      const v = el("code", "", value); v.style.wordBreak = "break-all";
+      if (value.length > 90) v.style.cssText = "display:block;flex-basis:100%;order:3;word-break:break-all;white-space:pre-wrap;max-height:9em;overflow:auto;padding:6px 8px;border:1px solid rgba(169,200,255,0.3);border-radius:6px;user-select:all;font-size:11px";
       r.append(el("b", "", label + ":"), v, button("Copy", async () => { try { await navigator.clipboard.writeText(value); setStatus(status, "success", label + " copied."); } catch { setStatus(status, "info", value); } }));
-      if (note) r.append(el("span", "", note)); rows.append(r);
+      if (note) r.append(el("span", "", note + (value.length > 90 ? ` (${value.length} characters, all shown below)` : ""))); rows.append(r);
     };
     const draw = () => {
       rows.textContent = "";
@@ -279,9 +309,11 @@ function verifyBox(address) {
         field("License", what.template ? "MIT License (MIT)" : "the one in your source (SPDX-License-Identifier)");
         const r = say("Standard-JSON input file: "); r.append(button("Download it", async () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([what.source], { type: "application/json" })); a.download = what.id.split(":")[1] + "-standard-json.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }), " then upload it on the form.");
         field("Contract name, if asked", what.id);
-      } else say("Standard-JSON input file: your own, from when you built the contract (Foundry: forge verify-contract --show-standard-json-input; Hardhat: the build-info file's \"input\" part).");
+      } else {
+        say("Standard-JSON input file: your own, from when you built the contract (Foundry: forge verify-contract --show-standard-json-input; Hardhat: the build-info file's \"input\" part), or use \"Load my backup file\" at the top.");
+      }
       if (what.args) {
-        field("Constructor arguments (ABI-encoded)", what.args, "Paste these, not the plain words.");
+        field("Constructor arguments (ABI-encoded)", what.args, "Paste all of these into Etherscan's constructor arguments box, not the plain words.");
         if (what.template?.id === TEMPLATES()[0].id) try {
           const [n, sym, owner, supply] = ethers.AbiCoder.defaultAbiCoder().decode(["string", "string", "address", "uint256"], "0x" + what.args);
           say(`They say: name "${n}", symbol "${sym}", owner ${owner}, supply ${ethers.formatUnits(supply, 18)}.`);
@@ -291,13 +323,40 @@ function verifyBox(address) {
     draw(); box.append(rows); body.append(box);
   }
 
+  const redrawAll = () => draw();
+  /** The backup file must be for this address, when it names one */
+  function checkBackupAddress(j) {
+    if (j.address && /^0x[0-9a-fA-F]{40}$/.test(j.address) && j.address.toLowerCase() !== address.toLowerCase()) throw new Error(`That backup is for ${j.address}, not ${address}.`);
+    if (j.chainId && Number(j.chainId) !== Number(CONFIG.chainId)) throw new Error(`That backup is for chain ${j.chainId}, not ${CHAIN_NAME}.`);
+  }
+  /** Remembers the backup's source for this address, so the page knows it from now on (Sourcify and Etherscan in one click) */
+  function keepBackupSource(j, src) {
+    const rec = launchRecord(address), code = rec?.code || j.creationCode || j.code;
+    try { localStorage.setItem(launchKey(address), JSON.stringify({ code, label: rec?.label || j.contract || j.label || null, any: rec ? !!rec.any : !!j.placedByLoader, source: src })); } catch {}
+  }
+  /** Asks for one of this site's backup files and takes the source out of it */
+  async function loadBackup() {
+    const file = await new Promise((ok) => { const i = el("input"); i.type = "file"; i.accept = ".json"; i.addEventListener("change", () => ok(i.files[0])); i.addEventListener("cancel", () => ok(null)); i.click(); });
+    if (!file) throw new Error("No file chosen.");
+    let j; try { j = JSON.parse(await file.text()); } catch { throw new Error("That file is not JSON."); }
+    const src = sourceOfBackup(j);
+    if (!src) throw new Error("That backup has no source code in it. Backups only have it when the contract was compiled on this site, or is one of its ready-made contracts. Use your own Standard-JSON input file instead.");
+    checkBackupAddress(j); keepBackupSource(j, src); return src;
+  }
+  function downloadStdJson(src) {
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([src.input], { type: "application/json" }));
+    a.download = (String(src.id).split(":").pop() || "contract") + "-standard-json.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
   /** Asks for the person's Standard-JSON input file (or Hardhat build-info), then which contract in it */
   async function pickStdJson(label = "") {
     const file = await new Promise((ok) => { const i = el("input"); i.type = "file"; i.accept = ".json"; i.addEventListener("change", () => ok(i.files[0])); i.addEventListener("cancel", () => ok(null)); i.click(); });
     if (!file) throw new Error("No file chosen.");
     let j; try { j = JSON.parse(await file.text()); } catch { throw new Error("That file is not JSON."); }
+    const fromBackup = sourceOfBackup(j);   // one of this site's backups (a launch backup or an order file)
+    if (fromBackup) { checkBackupAddress(j); keepBackupSource(j, fromBackup); return { json: fromBackup.input, id: fromBackup.id, compiler: fromBackup.compiler }; }
     if (j.input?.sources) j = j.input;
-    if (!j.sources) throw new Error("That is not a Standard-JSON input file.");
+    if (!j.sources) throw new Error("That is not a Standard-JSON input file, nor one of this site's backup files with the source in it.");
     // Contracts that can be launched: not abstract ones. With only one, there is nothing to ask.
     const names = Object.entries(j.sources).flatMap(([path, s]) => [...String(s.content || "").matchAll(/^\s*contract\s+(\w+)/gm)].map((m) => path + ":" + m[1]));
     if (!names.length) throw new Error("No contract found in that file.");

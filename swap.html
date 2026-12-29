@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x Swap</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
 <script src="vendor/lightweight-charts.standalone.production.js?v=ca745722"></script>
-<script src="pricechart.js?v=b29f32df"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="pricechart.js?v=89823f5c"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
+<script src="app.js?v=8b02f189"></script>
 </head>
 <body>
 <div class="wrap">
@@ -408,7 +408,7 @@ async function showPhaseIn(p) {
 }
 
 async function balanceOf(t) {
-  return same(t.address, ETH) ? App.provider.getBalance(App.user) : erc20(t.address).balanceOf(App.user);
+  return same(t.address, ETH) ? rpcProvider().getBalance(App.user) : erc20(t.address).balanceOf(App.user);
 }
 
 async function refreshBalances() {

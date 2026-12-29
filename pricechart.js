@@ -104,11 +104,11 @@
     if (!document.getElementById("pc-css")) { const st = document.createElement("style"); st.id = "pc-css"; st.textContent = css; document.head.append(st); }
     const ethers = opts.ethers || root.ethers;
     const pools = opts.pools.filter((p) => p && p.poolId);
-    const store = `b0x.candles.${opts.chainId}`;
+    const store = `b0x.candles.${opts.chainId}.${pools.map((p) => p.poolId.slice(2, 10)).join("")}`; // new pools after a relaunch: start afresh
     const ui = { pool: opts.start && pools.some((p) => p.key === opts.start) ? opts.start : pools[0] && pools[0].key, range: "1W", unit: "pair", kind: "candle", flip: {} };
     try { Object.assign(ui, JSON.parse(localStorage.getItem("b0x.chart.ui") || "{}"), opts.start ? { pool: opts.start } : {}); } catch {}
     if (!pools.some((p) => p.key === ui.pool)) ui.pool = pools[0] && pools[0].key;
-    let lastSig = "", fitted = false, K = { v: 1, to: 0, pools: {} }, prices = opts.prices || [], ethNow = null, source = "", gap = "", busy = false, timer = null, dead = false;
+    let lastSig = "", fitted = false, K = { v: 1, to: 0, pools: {} }, prices = [], ethNow = null, source = "", gap = "", busy = false, timer = null, dead = false;
 
     el.classList.add("pc");
     el.innerHTML = `<div class="pc-top"><div><div class="pc-what"></div><span class="pc-price">–</span><span class="pc-chg"></span><div class="pc-pair" style="font-size:12.5px;color:#8b93a7"></div></div><div class="pc-stats"></div></div>
@@ -275,19 +275,37 @@
       await fill();
       timer = setInterval(() => { if (!dead && document.visibilityState === "visible") fill(); }, 30000);
     }
+    /** Candles come from data hosts and browser storage, which this page does not control: keep only numbers, so
+     *  nothing in them can ever reach the page as HTML. Rows of any other shape are dropped. */
+    function cleanCandles(k) {
+      const num = (x) => (typeof x === "number" && isFinite(x) ? x : NaN);
+      const rows = (a) => (Array.isArray(a) ? a : []).map((r) => (Array.isArray(r) && r.length >= 8 ? r.slice(0, 8).map(num) : null)).filter((r) => r && r.every((x) => !isNaN(x)));
+      const out = { v: 1, to: num(k && k.to) || 0, pools: {} };
+      for (const p of pools) { const c = k && k.pools && k.pools[p.key]; if (c) out.pools[p.key] = { h: rows(c.h), d: rows(c.d) }; }
+      return out;
+    }
+    const cleanPrices = (a) => (Array.isArray(a) ? a : []).filter((s) => s && typeof s.t === "number" && typeof s.ethUsd === "number" && isFinite(s.t) && isFinite(s.ethUsd)).map((s) => ({ t: s.t, ethUsd: s.ethUsd }));
     async function loadData() {
-      if (opts.candles) { K = JSON.parse(JSON.stringify(opts.candles)); source = "Trades from B0xScan's data"; }
+      if (opts.prices) prices = cleanPrices(opts.prices);
+      if (opts.candles) { K = cleanCandles(opts.candles); source = "Trades from B0xScan's data"; }
       else {
         const bases = [...new Set([...(opts.data || []), ...dataBases(opts.chainId)].map((b) => (b.endsWith("/") ? b : b + "/")))];
-        const got = await Promise.all(bases.map(async (b) => { try { const k = await getJSON(b + "candles.json"); return k && k.v === 1 ? { b, k } : null; } catch { return null; } }));
+        // Only a host indexing these very pools: after a relaunch, an old host's candles would be the old pools'
+        const forUs = (m) => m && typeof m.setup === "string" && pools.every((p) => m.setup.includes(p.poolId.toLowerCase()));
+        const got = await Promise.all(bases.map(async (b) => {
+          try {
+            const [k, m] = await Promise.all([getJSON(b + "candles.json"), getJSON(b + "meta.json")]);
+            return k && k.v === 1 && forUs(m) ? { b, k } : null;
+          } catch { return null; }
+        }));
         const best = got.filter(Boolean).sort((x, y) => y.k.to - x.k.to)[0];
         if (best) {
-          K = best.k; source = `Trades from ${new URL(best.b, location.href).host}, then the chain`;
-          if (!prices.length) getJSON(best.b + "prices.json").then((p) => { if (Array.isArray(p)) { prices = p; draw(false); } }).catch(() => {});
+          K = cleanCandles(best.k); source = `Trades from ${new URL(best.b, location.href).host}, then the chain`;
+          if (!prices.length) getJSON(best.b + "prices.json").then((p) => { if (Array.isArray(p)) { prices = cleanPrices(p); draw(false); } }).catch(() => {});
         }
       }
       // what this browser read itself last time, if it reaches further
-      try { const mine = JSON.parse(localStorage.getItem(store) || "null"); if (mine && mine.v === 1 && mine.to > K.to) { K = mine; if (!source) source = "Trades saved in this browser, then the chain"; } } catch {}
+      try { const mine = JSON.parse(localStorage.getItem(store) || "null"); if (mine && mine.v === 1 && mine.to > K.to) { K = cleanCandles(mine); if (!source) source = "Trades saved in this browser, then the chain"; } } catch {}
     }
     const SWAP = ethers.id("Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24)");
     const coder = ethers.AbiCoder.defaultAbiCoder();
@@ -299,12 +317,15 @@
         const head = Number(await opts.call("eth_blockNumber", []));
         let from = K.to || 0;
         if (!from || head - from > FILL_MAX) { if (from) gap = "The chart skips some older trades: no data host covers them and the RPC reads at most a few weeks."; from = head - (K.to ? FILL_MAX : 7200 * 7); }
-        let span = 10000, logs = [];
+        from = Math.max(from, Number(opts.startBlock) || 0); // never before the pools existed
+        // the widest range this chain's RPCs took last time: starting there saves the refusals that find it again
+        const spanKey = "b0x.logspan." + opts.chainId;
+        let span = Math.min(10000, Math.max(100, Number(localStorage.getItem(spanKey)) || 10000)), logs = [];
         while (from <= head) {
           const to = Math.min(head, from + span - 1);
           try {
             const r = await opts.call("eth_getLogs", [{ address: opts.poolManager, topics: [SWAP, pools.map((p) => p.poolId)], fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) }]);
-            logs.push(...r); from = to + 1; if (span < 10000) span = Math.min(10000, span * 2);
+            logs.push(...r); from = to + 1; try { localStorage.setItem(spanKey, String(span)); } catch {}
           } catch (e) {
             const m = String(e.message || e).toLowerCase();
             if (span > 100) { span = Math.max(100, Math.floor(span / 4)); continue; }
@@ -313,11 +334,21 @@
           }
         }
         const blocks = [...new Set(logs.map((l) => Number(l.blockNumber)))];
-        const times = {};
-        for (let k = 0; k < blocks.length; k += 10) {
-          const part = blocks.slice(k, k + 10);
+        // Each trade's time: exact for a few blocks; for many, read every 300th block (an hour) and place the rest
+        // between those by block number (blocks come every 12 seconds, so this is off by seconds, not minutes)
+        const times = {}, ask = blocks.length <= 12 ? blocks : [...new Set([blocks[0], blocks[blocks.length - 1], ...blocks.map((b) => b - (b % 300))])].sort((x, y) => x - y);
+        const at = {};
+        for (let k = 0; k < ask.length; k += 10) {
+          const part = ask.slice(k, k + 10);
           const got = await Promise.all(part.map((b) => opts.call("eth_getBlockByNumber", ["0x" + b.toString(16), false]).catch(() => null)));
-          part.forEach((b, j) => { if (got[j]) times[b] = Number(got[j].timestamp); });
+          part.forEach((b, j) => { if (got[j]) at[b] = Number(got[j].timestamp); });
+        }
+        const known = Object.keys(at).map(Number).sort((x, y) => x - y);
+        for (const b of blocks) {
+          if (at[b] != null) { times[b] = at[b]; continue; }
+          let lo = null, hi = null; for (const x of known) { if (x <= b) lo = x; else { hi = x; break; } }
+          if (lo != null && hi != null) times[b] = Math.round(at[lo] + ((at[hi] - at[lo]) * (b - lo)) / (hi - lo));
+          else if (lo != null) times[b] = at[lo] + (b - lo) * 12; else if (hi != null) times[b] = at[hi] - (hi - b) * 12;
         }
         logs.sort((x, y) => Number(x.blockNumber) - Number(y.blockNumber) || Number(x.logIndex) - Number(y.logIndex));
         for (const l of logs) {

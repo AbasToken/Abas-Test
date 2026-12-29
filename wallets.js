@@ -13,7 +13,10 @@ const SAFE_141 = { factory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67", l1: "0
   l2: "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762", fallback: "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99" };
 const SAFE_130 = { factory: "0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2", l1: "0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552",
   l2: "0x3E5c63644E683549055b9Be8653de26E0B4CD36E", fallback: "0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4" };
+const SAFE_150 = { factory: "0x14F2982D601c9458F93bd70B218933A6f8165e7b", l1: "0xFf51A5898e281Db6DfC7855790607438dF2ca44b",
+  l2: "0xEdd160fEBBD92E350D4D398fb636302fccd67C7e", fallback: "0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4" };
 const SAFE_VERSIONS = {
+  "150l2": { ...SAFE_150, singleton: SAFE_150.l2, name: "Safe 1.5.0 L2" }, "150": { ...SAFE_150, singleton: SAFE_150.l1, name: "Safe 1.5.0" },
   "141l2": { ...SAFE_141, singleton: SAFE_141.l2, name: "Safe 1.4.1 L2" }, "141": { ...SAFE_141, singleton: SAFE_141.l1, name: "Safe 1.4.1" },
   "130l2": { ...SAFE_130, singleton: SAFE_130.l2, name: "Safe 1.3.0 L2" }, "130": { ...SAFE_130, singleton: SAFE_130.l1, name: "Safe 1.3.0" },
 };

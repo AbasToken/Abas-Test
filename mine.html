@@ -4,20 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x My Addresses</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
 <script src="chainlist.js?v=26deb063"></script>
 <script src="shops.js?v=bd394af9"></script>
 <script src="chains.js?v=76387bf1"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="app.js?v=8b02f189"></script>
 <script src="orderTemplate.js?v=2135a1f1"></script>
 <script src="solcVersions.js?v=f07b4169"></script>
-<script src="addresses.js?v=372b3232"></script>
-<script src="wallets.js?v=56df45bd"></script>
-<script src="verify.js?v=f4beb35f"></script>
-<script src="compile.js?v=804862e7"></script>
+<script src="addresses.js?v=fd18a22b"></script>
+<script src="wallets.js?v=06f469b2"></script>
+<script src="verify.js?v=08c1f9ad"></script>
+<script src="compile.js?v=5a79e76a"></script>
 </head>
 <body>
 <div class="wrap">
@@ -75,7 +75,7 @@
         <textarea id="safeOwners" placeholder="0x..." spellcheck="false" style="min-height:64px"></textarea>
         <div class="split">
           <div><label for="safeThreshold">Signatures needed</label><input type="text" id="safeThreshold" inputmode="numeric" value="1" autocomplete="off"></div>
-          <div><label for="safeKind">Safe version</label><select id="safeKind"><option value="141l2">Safe 1.4.1 L2: every chain, Ethereum included (recommended)</option><option value="141">Safe 1.4.1: Ethereum only, a little less gas per transaction</option><option value="130l2">Safe 1.3.0 L2: every chain, older version</option><option value="130">Safe 1.3.0: Ethereum only, older version</option></select></div>
+          <div><label for="safeKind">Safe version</label><select id="safeKind"><option value="150l2">Safe 1.5.0 L2: newest, every chain, Ethereum included (recommended)</option><option value="150">Safe 1.5.0: newest, Ethereum only, a little less gas per transaction</option><option value="141l2">Safe 1.4.1 L2: every chain, Ethereum included</option><option value="141">Safe 1.4.1: Ethereum only, a little less gas per transaction</option><option value="130l2">Safe 1.3.0 L2: every chain, older version</option><option value="130">Safe 1.3.0: Ethereum only, older version</option></select></div>
         </div>
         <div class="small-note">A standard Safe (safe.global), made by Safe's own factory, which is at the same address on every chain that has it: so is your Safe's address. Its owners, threshold and version are part of the address, so they must be final. The L2 version works on every chain, Ethereum included, so it gives one address everywhere; the other only saves a little gas per transaction on Ethereum. It works in the Safe app and Den like any other Safe.</div>
       </div>
@@ -602,7 +602,7 @@ function showBrowserFinds() {
       other.addEventListener("click", () => { location.href = `elsewhere.html?find=${x.address}`; });
       if (x.wallet) {   // deployed by its own factory: anyone can send it (its owners are fixed in the address), CreateX only by its deployer
         const w = walletFromExtra(x.extra);
-        if ((await reader.getCode(x.address)) !== "0x") { bar.append(el("span", "small-note", `Your ${w ? w.name : "wallet"} is live here`), other); return; }
+        if ((await reader.getCode(x.address)) !== "0x") { bar.append(el("span", "small-note", `Your ${w ? w.name : "wallet"} is live here`), other); addSafeLinks(c, x.address); return; }
         if (!w) { bar.append(el("span", "small-note", "Deploy it with its factory, using N: " + x.n), other); return; }
         const deploy = async (code) => { setStatus(status, "info", "Checking..."); await sendTx(status, `Deploy ${w.name}`, deployWallet(w, App.signer, x.n, x.address, code), { address: x.address }); showBrowserFinds(); };
         if (w.needsCode) {
@@ -620,7 +620,7 @@ function showBrowserFinds() {
       other.title = "This address is yours on every EVM chain: launch there too, from the same wallet";
       const here = await reader.getCode(x.address);
       if (isBurned(here)) { bar.append(el("span", "small-note", `Burned on ${CHAIN_NAME}: nothing can go here`), other); return; }
-      if (here !== "0x") { bar.append(el("span", "small-note", "Launched here"), other); c.append(verifyBox(x.address)); return; }
+      if (here !== "0x") { bar.append(el("span", "small-note", "Launched here"), other); addSafeLinks(c, x.address); c.append(verifyBox(x.address)); return; }
       const go = el("button", "primary small", "Launch a contract here"); go.type = "button";
       go.addEventListener("click", () => {
         go.remove(); const form = launchForm(), launch = el("button", "primary", "Launch"); launch.type = "button";

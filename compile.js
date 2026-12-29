@@ -38,15 +38,36 @@ function normalPath(path) {
 }
 const importsOf = (content) => [...content.matchAll(/^\s*import\s+(?:[^'"]*?\s+from\s+)?["']([^"']+)["']/gm)].map((m) => m[1]);
 
-/** An npm path, with the package version pinned where it matters: OpenZeppelin 5 needs Solidity 0.8.20 or newer */
-function npmUrl(path, version) {
-  const oz = path.match(/^@openzeppelin\/(contracts(?:-upgradeable)?)\/(.*)$/);
-  if (oz) return `${NPM_CDN}@openzeppelin/${oz[1]}@${verCmp(version, "0.8.20") >= 0 ? "5" : "4.9.6"}/${oz[2]}`;
-  return NPM_CDN + path;
+/** Library versions, pinned exactly: a version number on npm can never be republished with other code, so the same
+ *  contract always compiles from the same source. OpenZeppelin 5 needs Solidity 0.8.20 or newer. */
+const NPM_PINS = {
+  "@openzeppelin/contracts": { 5: "5.7.0", 4: "4.9.6" },
+  "@openzeppelin/contracts-upgradeable": { 5: "5.7.0", 4: "4.9.6" },
+};
+const npmResolved = new Map(); // other packages: their newest version, looked up once and then used exactly
+/** The package of an npm import path: "@scope/name" or "name", with any "@version" the import itself gives */
+function npmPackageOf(path) {
+  const parts = path.split("/"), n = path.startsWith("@") ? 2 : 1;
+  const head = parts.slice(0, n).join("/"), at = head.lastIndexOf("@");
+  const [name, given] = at > 0 ? [head.slice(0, at), head.slice(at + 1)] : [head, null];
+  return { name, given: given && /^\d+\.\d+\.\d+$/.test(given) ? given : null, rest: parts.slice(n).join("/") };
+}
+/** The URL of an npm import at an exact version, recorded in `used` (package -> version) */
+async function npmUrl(path, version, used = {}) {
+  const { name, given, rest } = npmPackageOf(path);
+  let v = given || (NPM_PINS[name] && NPM_PINS[name][verCmp(version, "0.8.20") >= 0 ? 5 : 4]);
+  if (!v) {
+    if (!npmResolved.has(name)) npmResolved.set(name, fetch(`https://data.jsdelivr.com/v1/packages/npm/${name}/resolved`).then((r) => r.json()).then((j) => j.version).catch(() => null));
+    v = await npmResolved.get(name);
+    if (!v || !/^\d+\.\d+\.\d+/.test(v)) throw new Error(`Could not find which version of ${name} to use. Try again in a moment.`);
+  }
+  if (used[name] && used[name] !== v) throw new Error(`${name} is imported at two versions (${used[name]} and ${v}): use one.`);
+  used[name] = v;
+  return `${NPM_CDN}${name}@${v}/${rest}`;
 }
 
 /** Every source the chosen files need: theirs, and npm imports fetched. Says which of the person's own files are missing. */
-async function gatherSources(files, version, say) {
+async function gatherSources(files, version, say, used = {}) {
   const sources = {}, fromNpm = new Set(), missing = new Set(), queue = Object.keys(files);
   for (const [name, content] of Object.entries(files)) sources[name] = { content };
   while (queue.length) {
@@ -60,7 +81,7 @@ async function gatherSources(files, version, say) {
       if (own && own !== key) { sources[key] = { content: files[own] }; queue.push(key); continue; }
       if (rel && !fromNpm.has(from)) { missing.add(imp); continue; }
       say?.(`Getting ${key}...`);
-      const r = await fetch(npmUrl(key, version));
+      const r = await fetch(await npmUrl(key, version, used));
       if (!r.ok) { missing.add(imp); continue; }
       sources[key] = { content: await r.text() }; fromNpm.add(key); queue.push(key);
     }
@@ -108,7 +129,9 @@ function runSolc(full, input) {
 async function compileSolidity(files, { evmVersion = "paris", runs = 200 } = {}, say, onProgress) {
   const version = pickVersion(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, { content: v }])));
   const full = SOLC_VERSIONS[version] || "v" + version;
-  const sources = await gatherSources(files, version, say);
+  const libraries = {}; // npm package -> the exact version compiled
+  const sources = await gatherSources(files, version, say, libraries);
+  if (Object.keys(libraries).length) say?.("Libraries, at exact versions: " + Object.entries(libraries).map(([k, v]) => `${k} ${v}`).join(", "));
   const settings = { optimizer: { enabled: runs > 0, runs: runs || 200 }, evmVersion, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } } };
   const input = JSON.stringify({ language: "Solidity", sources, settings });
   const local = await fetchCompiler(version, full, (got, total) => onProgress?.(got, total, version));
@@ -123,5 +146,5 @@ async function compileSolidity(files, { evmVersion = "paris", runs = 200 } = {},
   if (!contracts.length) throw new Error("Nothing to launch in that file: it has no contract with code (only interfaces, libraries or abstract contracts).");
   // For publishing the source later: the same input, asking only for what explorers need
   const keep = JSON.stringify({ language: "Solidity", sources, settings: { ...settings, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object", "metadata"] } } } });
-  return { compiler: full, input: keep, contracts, checked: local.checked };
+  return { compiler: full, input: keep, contracts, checked: local.checked, libraries };
 }

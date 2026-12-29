@@ -82,7 +82,7 @@ const MULTICALL_ABI = ["function aggregate3((address target, bool allowFailure, 
  * Each item is { target, iface, method, args }. Returns the decoded first result of each, or null if it failed.
  */
 async function multicall(items, batchSize = 25) {
-  const mc = new ethers.Contract(MULTICALL3, MULTICALL_ABI, App.provider);
+  const mc = new ethers.Contract(MULTICALL3, MULTICALL_ABI, rpcProvider());
   const out = new Array(items.length).fill(null);
   const batches = [];
   for (let i = 0; i < items.length; i += batchSize) batches.push(i);
@@ -168,7 +168,22 @@ const errorText = (e) => {
   return inner ? "Your wallet said: " + inner : top + " (your wallet gave no reason: check it is on the right network and has enough ETH for the payment and gas)";
 };
 
-function contract(address, abi) { return new ethers.Contract(address, abi, App.signer || App.provider); }
+/** A contract whose reads go through the site's RPCs (where they are folded into Multicall3) and whose sends go
+ *  through the wallet. Reading through the wallet would cost its RPC one request per read, and some wallets' RPCs
+ *  refuse a busy page ("Request exceeds defined limit"). A view is asked with no sender, so it can be folded; a
+ *  simulation of a send (staticCall) keeps the wallet as sender, as the real transaction will. */
+function contract(address, abi) {
+  if (!App.signer) return new ethers.Contract(address, abi, App.provider || rpcProvider());
+  const iface = ethers.Interface.from(abi), read = rpcProvider(), signer = App.signer;
+  const isView = (data) => { try { const f = iface.getFunction(String(data).slice(0, 10)); return !!f && (f.stateMutability === "view" || f.stateMutability === "pure"); } catch { return false; } };
+  const runner = {
+    provider: read,
+    call: (tx) => (isView(tx.data) && !tx.from ? read.call({ to: tx.to, data: tx.data }) : read.call({ ...tx, from: tx.from ?? App.user })),
+    estimateGas: (tx) => signer.estimateGas(tx),
+    sendTransaction: (tx) => signer.sendTransaction(tx),
+  };
+  return new ethers.Contract(address, iface, runner);
+}
 
 /* ---------- the two staking pools ---------- */
 
@@ -239,8 +254,9 @@ const b0xIsToken0 = CONFIG.b0x.toLowerCase() < CONFIG.xbtc.toLowerCase();
 const token0 = b0xIsToken0 ? CONFIG.b0x : CONFIG.xbtc;
 
 /** A pool's price as a display number: `pool.quote` per 1 `pool.base`, or null before the pool exists. */
+const POOL_IDS = {}; // a vault's pool never changes: asked once per page
 async function poolPrice(pool = App.pool) {
-  const id = await vault(pool).poolId();
+  const id = await (POOL_IDS[pool.vault] ||= vault(pool).poolId().catch((e) => { delete POOL_IDS[pool.vault]; throw e; }));
   const [sqrt] = await stateView().getSlot0(id);
   if (sqrt === 0n) return null;
   const raw = (Number(sqrt) / 2 ** 96) ** 2; // raw currency1 per raw currency0
@@ -311,9 +327,9 @@ async function sendTx(statusEl, label, promise, about = {}) {
   let receipt;
   try {
     const site = typeof reader !== "undefined" ? reader : (App.site ??= rpcProvider());
-    for (let i = 0; !(receipt = await site.getTransactionReceipt(tx.hash)); i++) { // checks each second, for up to an hour
-      if (i > 3600) throw new Error("not seen");
-      await new Promise((r) => setTimeout(r, 1000));
+    for (let i = 0; !(receipt = await site.getTransactionReceipt(tx.hash)); i++) { // checks every 3 seconds (a block is 12), for up to an hour
+      if (i > 1200) throw new Error("not seen");
+      await new Promise((r) => setTimeout(r, i < 2 ? 1500 : 3000));
     }
     // Then until the same connection's latest state includes it (its sender's count has moved past it), so reading
     // right after sees the change: a connection can answer the receipt before its "latest" state has caught up
@@ -329,7 +345,8 @@ async function sendTx(statusEl, label, promise, about = {}) {
 async function ensureAllowance(statusEl, token, spender, amount, symbol) {
   const current = await erc20(token).allowance(App.user, spender);
   if (current >= amount) return;
-  await sendTx(statusEl, "Approve " + symbol, erc20(token).approve(spender, ethers.MaxUint256));
+  // Exactly this much: an unlimited approval would stay open for good, should the contract ever turn out to have a flaw
+  await sendTx(statusEl, "Approve " + symbol, erc20(token).approve(spender, amount));
 }
 
 /** Asks the wallet to move to chain `id`. If it does not know the chain, adds it from `info` ([name, RPC, currency, explorer]) and moves. */
@@ -384,6 +401,7 @@ async function connectWallet() {
   // Every page moves the wallet to its chain on connecting, adding the chain if needed. The wallet reports that, which reloads the page.
   if ((await App.provider.getNetwork()).chainId !== BigInt(CONFIG.chainId)) {
     try { await moveWallet(); App.provider = new ethers.BrowserProvider(window.ethereum); } catch {}
+    try { sessionStorage.removeItem("b0x.reconnect"); } catch {} // connecting carries on here, with no reload needed
   }
   App.signer = await App.provider.getSigner();
   App.user = await App.signer.getAddress();
@@ -473,8 +491,25 @@ window.addEventListener("DOMContentLoaded", () => {
   if (btn) btn.addEventListener("click", () => { const n = $("connectNote"); if (n) clearStatus(n); connectWallet().catch((e) => connectNote(errorText(e))); });
   try { if (sessionStorage.getItem("b0x.reconnect")) { sessionStorage.removeItem("b0x.reconnect"); connectWallet().catch(() => {}); } } catch {}
   if (window.ethereum?.on) {
-    window.ethereum.on("accountsChanged", () => location.reload());
-    window.ethereum.on("chainChanged", () => location.reload());
+    // Reload only for a wallet connected on this page, and only on a real change. Some wallets repeat these
+    // events, and several wallet extensions in one browser can send them over and over: that reloaded pages
+    // every few seconds. Pages read the chain through public RPCs, so before connecting the wallet's chain
+    // and accounts change nothing shown. At most one such reload every 15 seconds.
+    const reloadOnce = () => {
+      try { const t = Number(sessionStorage.getItem("b0x.walletReload") || 0); if (Date.now() - t < 15000) return; sessionStorage.setItem("b0x.walletReload", String(Date.now())); } catch {}
+      location.reload();
+    };
+    window.ethereum.on("accountsChanged", (a) => {
+      if (!App.user) return;
+      const now = (a && a[0] ? a[0] : "").toLowerCase();
+      if (now && now !== App.user.toLowerCase()) reloadOnce();
+    });
+    window.ethereum.on("chainChanged", async (c) => {
+      if (!App.user || !App.provider) return;
+      let id = null; try { id = BigInt(c); } catch { return; }
+      if (id !== BigInt(CONFIG.chainId)) { reloadOnce(); return; } // moved off this page's chain: show it as wrong
+      if ($("networkStatus") && /Wrong network/.test($("networkStatus").textContent)) reloadOnce(); // moved onto it
+    });
   }
 });
 
@@ -508,7 +543,7 @@ async function mountPriceChart(el, startKey) {
     const r = await new ethers.Contract(f, ["function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)"], rpc).latestRoundData();
     return Date.now() / 1000 - Number(r[3]) < 86400 * 2 ? Number(r[1]) / 1e8 : null;
   };
-  return PriceChart.mount(el, { ethers, chainId: Number(CONFIG.chainId), call: (m, p) => rpc.send(m, p), pools, poolManager: manager, ethUsd, start: startKey });
+  return PriceChart.mount(el, { ethers, chainId: Number(CONFIG.chainId), call: (m, p) => rpc.send(m, p), pools, poolManager: manager, ethUsd, start: startKey, startBlock: Number(CONFIG.startBlock) || 0 });
 }
 
 /* ---------------- a vault's returns ----------------

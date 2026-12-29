@@ -9,6 +9,15 @@ and the Contracts page. Stake, Swap and Admin only gained the new tab. web/ is u
   `sepolia-v2-contracts/webNew` (running at http://127.0.0.1:8601, next to the current site on 8600).
 
 ## Orders (orderWork.html)
+Another factory's address (2026-12-26)
+- A new kind, "Another factory's address: a deployer contest like Uniswap v4's": the factory, the salt's first 20 bytes
+  (your wallet by default, with a warning otherwise), the init code or its hash, and a note. Shown only where the orders
+  contract has `orderExternal`, and only if the page's own CREATE2 check gives Uniswap's v4 PoolManager address.
+- Its card names the factory and says miners earn no B0x on it; once found it shows the full salt with a copy button,
+  and "Live" once something is deployed there. No launcher buttons or other-chain link for it.
+- "Submit a nonce by hand" fills these too: commit with a secret (kept in the browser until revealed), wait a block,
+  reveal. No challenge needed. Test: `outside_new_e2e.js`.
+
 Placing an order
 - "How it works" at the top (folded), pointing to the shop for an address right away.
 - The form is three numbered steps: the address, the contract, the payment.
@@ -254,3 +263,81 @@ For miners
   host for the charts.
 - sw.js: the site's own files are kept in the browser (always asking the host first), so a returning visitor can still
   open every page when the site's host is down. B0xScan has the same.
+
+## 2026-12-26: pages no longer flash or reload over and over
+- Every page: wallet "chain changed" / "accounts changed" events reload the page only for a wallet connected on
+  that page, only on a real change, and at most once every 15 seconds. Browsers with several wallet extensions
+  sent these every couple of seconds, which reloaded the page each time (23 reloads in 46 s in a test).
+- Orders: the 30-second refresh redraws only when an order, a total or the minimum changed. A public RPC failing
+  once no longer shows an error over the orders; it says so only after 3 failures in a row.
+
+## 2026-12-27: deploy a filled outside-factory order from its card
+- A filled outside-factory order now has a "Deploy it" button. It sends the salt and the creation code to the factory,
+  after checking the code's hash, that the salt gives the ordered address, and that the factory accepts the call.
+- Known factories pick the call themselves: the public CREATE2 factory (salt then code) and ImmutableCreate2Factory
+  (safeCreate2, Uniswap v4's contest; only the wallet the salt starts with). Others: choose the call from a list.
+- The code is kept in the browser when the order is placed, and written into the order's backup file, so deploying
+  later needs nothing pasted. Without it, paste the code or pick the backup file.
+- Outside-factory orders now show on Sepolia too (the page's self-check had been broken by the Sepolia address swap).
+- Outside-factory backup files: the page's instructions and your note no longer overwrite each other (your note is
+  `yourNote`), a second copy with the order number is saved once the order is placed, and a filled order's card has
+  "Download a backup with the salt": the full salt, the address, the code and the ready-made call to the factory.
+
+## 2026-12-27: Safe 1.5.0
+- Vanity Safes (orders, the Mine page, "launch a contract here") offer Safe 1.5.0 and 1.5.0 L2, Safe's official
+  contracts (factory 0x14F2982D…, the same address on every chain). 1.5.0 L2 is the new default; 1.4.1 and 1.3.0 stay.
+- Tested on the real factory (test/Recipes.t.sol, test_Safe150AndSafe150L2) and on a Sepolia fork (launch_safe_e2e.js).
+
+## 2026-12-27: admin page sends through the owner Safe
+- Connection panel: "Send as". It finds every Safe among the contracts' owners that the connected wallet owns, and
+  picks it. Roles, Simulate and Send then act as the Safe.
+- 1 signature needed: Send is one transaction from your wallet to the Safe (execTransaction with the owner's own
+  approval as its signature), checked first. More signatures: nothing is sent; a file for Safe's Transaction Builder
+  is downloaded, with the exact call, for the owners to sign in the Safe app.
+- The same code is in web/admin.js, which the private hook admin page uses. Test: test/e2e/admin_safe_fork_e2e.js.
+
+## 2026-12-27: launched Safes link to the Safe app
+- Wherever a Safe is live at one of your addresses (an order's card, the Mine page's finds, another chain's page),
+  it shows "Manage it in the Safe app: owners and signatures" (app.safe.global/settings/setup?safe=<chain>:<address>)
+  and its home page. The page checks the address really is a Safe first. Chains the Safe app runs on only.
+
+## 2026-12-27: verify by hand shows every value whole
+- Constructor arguments (and any other long value) are shown in full in their own box, never shortened with "…",
+  so what you see is what Copy copies. The note says how many characters there are.
+
+## 2026-12-27: Orders cards say why; outside orders on other chains; backups bring back the source
+- Order cards: "Publish its source code" for every launched contract (not only your own orders; it works from your
+  backup file too), and outside-factory orders once deployed. Someone else's order says who placed it and that only that
+  wallet can use it on another chain; other people's finished orders, shown as one line, have "Show everything".
+- Another chain's page, for an outside-factory order: no proof step (there is no launcher signature). It checks the
+  factory is on that chain and deploys with the same salt and code, which land at the same address.
+- Verify box: "Load my backup file" reads this site's launch backup or order file, takes the Standard-JSON input,
+  contract name and compiler from it, downloads the Standard-JSON file, and remembers it, so Sourcify and Etherscan
+  become one click. A backup of another address or chain is refused.
+- Another factory's address: the init code box has "Upload your contract" too (a .sol compiled here, Foundry or
+  Hardhat JSON, a hex file, or this site's launch backup), with boxes for the constructor arguments. A .sol's source
+  is kept with the order and in its backup file, so publishing it after deploying needs nothing more.
+- Outside-factory orders get "Use this address on another chain" too, now that that page deploys them through the
+  same factory there.
+- Fixed: an outside-factory contract compiled here and deployed with "Deploy it" lost its source on the way, so the
+  verify box asked for a Standard-JSON file. Deploying now keeps the source, and launches recorded without it take it
+  from the saved order.
+- Outside-factory wording: says plainly that a factory anyone can call (the public CREATE2 factory) lets anyone with
+  the salt and code deploy the same contract on any chain, what that can and cannot do, and that only factories that
+  check the sender (ImmutableCreate2Factory) stop it.
+
+## 2026-12-27: outside-factory orders, a factory choice
+- "Who may deploy it once it is found?": Only me (the protected factory, ImmutableCreate2Factory, default), Anyone (the public CREATE2 factory), or a contest's own factory (address box). Each explained in plain words; warns if the chosen factory is not on this chain.
+- Launching "any contract" (launchAny) code that contains SELFDESTRUCT on a chain without EIP-6780 now asks first: there the address does not depend on the code, so after a self-destruct the wallet could relaunch different code at the same address. EIP-6780 is tested on the chain itself (a TLOAD call), not guessed.
+- Shop: a launched address that is a Safe shows the Safe app links (settings and home), like the Orders and Mine pages.
+- Shop: shows the chosen chain's shop address, with a Copy button and where it goes in the miner (vanity.shopAddress, or --shop).
+- "Publish its source code" on a Safe now says there is nothing to publish (explorers match SafeProxy by themselves) instead of asking for a backup file.
+
+## 2026-12-28: bug review
+- Price chart: candles and prices from a data host or this browser's storage are cleaned to plain numbers before use, so a
+  hostile data host can no longer put HTML (and script) into the chart's tooltip or stats.
+- Price chart: a data host is only used if its meta.json says it indexes these very pools, and the browser's saved candles
+  are kept per set of pools, so after a relaunch the old pools' prices never show.
+- Token approvals are for the exact amount of each trade or deposit, never unlimited.
+- The in-browser compiler fetches libraries at exact versions (OpenZeppelin 5.7.0, or 4.9.6 for compilers before
+  0.8.20; any other package at its newest version, looked up once), and the backup file records them.

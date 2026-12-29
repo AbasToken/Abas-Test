@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x Staking</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
 <script src="vendor/lightweight-charts.standalone.production.js?v=ca745722"></script>
-<script src="pricechart.js?v=b29f32df"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="pricechart.js?v=89823f5c"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
+<script src="app.js?v=8b02f189"></script>
 </head>
 <body>
 <div class="wrap">
@@ -301,7 +301,7 @@ async function refreshAll() {
   exitFeeBps = fee;
   $("balA").textContent = fmt(balA, pool.a.decimals, pool.a.places);
   $("payWithRow").classList.toggle("hidden", !wethPool());
-  const payEth = payWithEth(), ethBal = payEth ? await App.provider.getBalance(App.user) : 0n;
+  const payEth = payWithEth(), ethBal = payEth ? await rpcProvider().getBalance(App.user) : 0n;
   if (payEth) { $("balB").textContent = fmt(ethBal, 18, pool.b.places) + " ETH (and " + fmt(balB, 18, pool.b.places) + " WETH)"; $("lblB").textContent = "ETH, wrapped into WETH for you"; }
   else { $("balB").textContent = fmt(balB, pool.b.decimals, pool.b.places); $("lblB").textContent = pool.b.symbol; }
   $("payWithNote").textContent = payEth ? "The page wraps exactly this much ETH into WETH first: one more transaction. Anything unused comes back as WETH." : "";
@@ -375,7 +375,7 @@ async function deposit() {
   btn.disabled = true;
   try {
     if (payWithEth()) {
-      const eth = await App.provider.getBalance(App.user);
+      const eth = await rpcProvider().getBalance(App.user);
       if (eth < b) throw new Error(`You have ${ethers.formatEther(eth)} ETH: not enough to wrap ${ethers.formatEther(b)}, plus gas.`);
       await sendTx(status, "Wrap ETH into WETH", new ethers.Contract(CONFIG.weth, ["function deposit() payable"], App.signer).deposit({ value: b }), { detail: ethers.formatEther(b) + " ETH, for the 0xBTC / WETH deposit" });
     }
@@ -544,12 +544,21 @@ async function showReturns() {
     const uniq = []; for (const x of pts) if (!uniq.length || x.time > uniq[uniq.length - 1].time) uniq.push(x);
     if (uniq.length < 2) { $("rHist").hidden = true; const t = samples ? "The APR's history builds up as B0xScan samples it." : "The APR's history shows once B0xScan's data host is reachable."; if ($("rHistNote").textContent !== t) $("rHistNote").textContent = t; return; }
     if ($("rHist").hidden) $("rHist").hidden = false;
-    if ($("rHistNote").textContent !== "Reward APR over time, from B0xScan's samples.") $("rHistNote").textContent = "Reward APR over time, from B0xScan's samples.";
+    const vals = uniq.map((x) => x.value), lo = Math.min(...vals), hi = Math.max(...vals);
+    const since = new Date(uniq[0].time * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const note = `Reward APR over time, from B0xScan's samples since ${since}: ` + (hi - lo < Math.max(hi, 1) * 0.001
+      ? `steady at ${pct(hi / 100)}. It moves when stakes, prices or reward streams change, and none has since then.`
+      : `from ${pct(lo / 100)} to ${pct(hi / 100)}.`);
+    if ($("rHistNote").textContent !== note) $("rHistNote").textContent = note;
     if (!histChart) {
       histChart = LightweightCharts.createChart($("rHist"), { autoSize: true, layout: { background: { type: "solid", color: "transparent" }, textColor: "#8b93a7", fontSize: 11, attributionLogo: false },
         grid: { vertLines: { visible: false }, horzLines: { color: "rgba(35,40,56,0.6)" } }, rightPriceScale: { borderColor: "#232838" }, timeScale: { borderColor: "#232838", timeVisible: true },
         localization: { priceFormatter: (v) => v.toFixed(v >= 100 ? 0 : 2) + "%" } });
-      histSeries = histChart.addSeries(LightweightCharts.AreaSeries, { lineColor: "#3ecf8e", topColor: "rgba(62,207,142,0.25)", bottomColor: "rgba(62,207,142,0.02)", lineWidth: 2 });
+      // A flat line would get an axis a fraction of a percent tall, every label rounding to the same number:
+      // keep the axis at least 10% of the value tall, around the line
+      histSeries = histChart.addSeries(LightweightCharts.AreaSeries, { lineColor: "#3ecf8e", topColor: "rgba(62,207,142,0.25)", bottomColor: "rgba(62,207,142,0.02)", lineWidth: 2,
+        autoscaleInfoProvider: (base) => { const r = base(); if (!r || !r.priceRange) return r; const { minValue: lo, maxValue: hi } = r.priceRange, span = Math.max(Math.abs(hi), 1) * 0.1;
+          if (hi - lo >= span) return r; const mid = (hi + lo) / 2; return { ...r, priceRange: { minValue: Math.max(0, mid - span / 2), maxValue: mid + span / 2 } }; } });
     }
     const hsig = key + ":" + uniq.length + ":" + uniq[uniq.length - 1].time; // a new pool always redraws
     if (hsig !== histChart.__sig) { histChart.__sig = hsig; histSeries.setData(uniq); histChart.timeScale().fitContent(); }

@@ -4,21 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B0x: your address on another chain</title>
-<link rel="stylesheet" href="style.css?v=a2f6b7b6">
+<link rel="stylesheet" href="style.css?v=c45abb9b">
 <script src="vendor/ethers.umd.min.js?v=ba391843"></script>
-<script src="config.js?v=f8c92b2a"></script>
-<script src="rpc.js?v=d2b769ea"></script>
+<script src="config.js?v=bfee8188"></script>
+<script src="rpc.js?v=7d7e7e54"></script>
 <script src="chainlist.js?v=26deb063"></script>
 <script src="shops.js?v=bd394af9"></script>
 <script src="chains.js?v=76387bf1"></script>
-<script src="app.js?v=dd6e34b1"></script>
+<script src="app.js?v=8b02f189"></script>
 <script src="orderTemplate.js?v=2135a1f1"></script>
 <script src="solcVersions.js?v=f07b4169"></script>
-<script src="compile.js?v=804862e7"></script>
-<script src="addresses.js?v=372b3232"></script>
-<script src="verify.js?v=f4beb35f"></script>
+<script src="compile.js?v=5a79e76a"></script>
+<script src="addresses.js?v=fd18a22b"></script>
+<script src="verify.js?v=08c1f9ad"></script>
 <script src="anychain.js?v=8158c1d3"></script>
-<script src="wallets.js?v=56df45bd"></script>
+<script src="wallets.js?v=06f469b2"></script>
 </head>
 <body>
 <div class="wrap">
@@ -86,7 +86,8 @@
 <script>
 "use strict";
 const ORDERS_ABI = [`function getOrder(uint256) view returns (${ORDER_TUPLE})`, `function getFill(uint256) view returns (${FILL_TUPLE})`, "function orderCount() view returns (uint256)",
-  "function isRecipe(uint256) view returns (bool)", "function recipeBlock(uint256) view returns (uint256)", "event RecipeOrdered(uint256 indexed id, bytes recipe, bytes extra)"];
+  "function isRecipe(uint256) view returns (bool)", "function recipeBlock(uint256) view returns (uint256)", "event RecipeOrdered(uint256 indexed id, bytes recipe, bytes extra)",
+  "function externalOf(uint256) view returns (address factory, bytes20 prefix)"];
 const providerFor = (id) => rpcProvider(id);
 
 /** Your orders on the chosen "ordered on" chain that a miner found: one click picks one, instead of typing its number */
@@ -233,16 +234,53 @@ async function loadOrder() {
     const [o, f, any] = await Promise.all([orders.getOrder(id), orders.getFill(id), new ethers.Contract(CONFIG.addressLauncher, LAUNCHER_ABI, there).LOADER_HASH()]);
     if (BigInt(f.mined) === 0n) { box.textContent = o.payment > 0n ? "No miner has found this address yet." : "This order was cancelled."; return draw(); }
     State.order = { customer: o.customer, hash: o.initCodeHash, any: same(o.initCodeHash, any), mined: f.mined, challenge: f.challenge, salt: f.salt, signature: f.signature };
+    // Another factory's address: the same factory, salt and code give it on every chain where that factory is. No proof needed.
+    const ex = await orders.externalOf(id).catch(() => null);
+    if (ex && BigInt(ex.factory) !== 0n) State.order.outside = { factory: ethers.getAddress(ex.factory), prefix: ex.prefix };
     // A vanity wallet: deployed with its own factory, from its setup (published with the order) and N (kept in its fill)
     if (await orders.isRecipe(id).catch(() => false)) {
       const blk = Number(await orders.recipeBlock(id)), logs = await orders.queryFilter(orders.filters.RecipeOrdered(id), blk, blk);
       State.order.recipe = (logs.length && walletFromExtra(logs[0].args.extra)) || { other: true };
     }
     box.textContent = ""; const row = (k, v) => { const r = el("div", "row"), x = el("span", "value addr"); x.append(v); r.append(el("span", "label", k), x); box.append(r); };
-    row("Address", f.mined); row("Customer", o.customer); row("Contract", State.order.recipe ? (State.order.recipe.other ? "Another factory's address" : "A vanity " + State.order.recipe.name) : State.order.any ? "Any, chosen at launch" : "The exact code you ordered");
+    row("Address", f.mined); row("Customer", o.customer); row("Contract", State.order.outside ? `An address from the factory ${short(State.order.outside.factory)}` : State.order.recipe ? (State.order.recipe.other ? "Another factory's address" : "A vanity " + State.order.recipe.name) : State.order.any ? "Any, chosen at launch" : "The exact code you ordered");
     $("liveBox").classList.remove("hidden"); $("liveList").textContent = "";
   } catch (e) { box.textContent = "Could not load that order: " + errorText(e); }
   draw();
+}
+
+/** An outside-factory order on this chain: the factory must be here; then the same salt and code land at the same address.
+ *  Anyone can send it (unless the factory checks the sender), and nothing needs proving. */
+async function drawOutside(o, box, say, step) {
+  const f = o.outside, known = KNOWN_FACTORIES[f.factory.toLowerCase()];
+  const [hasFactory, live] = await Promise.all([reader.getCode(f.factory).then((c) => c !== "0x"), reader.getCode(o.mined).then((c) => c !== "0x")]);
+  const bar = el("div", "progress"); let next = true;
+  for (const [name, done] of [[known ? known.label : "The factory " + short(f.factory), hasFactory], ["Deployed", live]]) { bar.append(el("span", done ? "done" : next ? "now" : "", name)); if (!done) next = false; }
+  box.append(bar);
+  if (live) { say("success", `Your contract is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); box.append(verifyBox(o.mined)); return; }
+  if (!hasFactory) return say("warn", `The factory ${f.factory} is not on ${NAME}, so this address cannot be made here. (Deploying the factory itself is up to its makers.)`);
+  if (!same(ethers.getCreate2Address(f.factory, o.salt, o.hash), o.mined)) return say("error", "This order's salt does not give its address with this factory. Nothing to do here.");
+  say("info", `No proof is needed for another factory's address: ${known ? known.label : "the factory"} gives ${short(o.mined)} on ${NAME} too, from the same salt and code. `
+    + (known?.senderMustMatch ? `It only takes them from ${short(f.prefix)}, the wallet the salt starts with.` : "This factory takes them from anyone, so anyone with the salt and code could put it here too: always your exact contract, with its owner and settings as written. Only a setup done after deploying (an initialize call) could be taken by whoever goes first."));
+  if (!App.user || !State.onNetwork) return say("info", `Connect a wallet on ${NAME} to deploy it.`);
+  if (known?.senderMustMatch && !same(App.user, f.prefix)) return say("warn", `Connect ${f.prefix}: this factory only accepts the salt from that wallet.`);
+  let pick = null; if (!known) { pick = el("select"); for (const [k, v] of Object.entries(FACTORY_CALLS)) pick.append(new Option(v.name, k)); box.append(el("div", "small-note", "How this factory takes the salt and the code (the page tries it first):"), pick); }
+  const saved = savedCode(o.hash); let ta = null;
+  if (!saved) { ta = el("textarea"); ta.placeholder = "0x... the creation code this order was placed for, with its constructor arguments"; ta.spellcheck = false; ta.style.minHeight = "64px"; box.append(el("div", "small-note", "Paste the code, or pick your backup file:"), ta); }
+  const send = async (code) => {
+    code = String(code || "").replace(/\s+/g, "");
+    if (!/^0x([0-9a-fA-F]{2})+$/.test(code)) throw new Error("Paste the creation code: 0x followed by hex.");
+    if (!same(ethers.keccak256(code), o.hash)) throw new Error("That is not the code this order was placed for: its hash differs.");
+    const data = FACTORY_CALLS[known ? known.call : pick.value].data(o.salt, code);
+    setStatus($("status"), "info", "Checking that the factory deploys it there...");
+    try { await App.signer.call({ to: f.factory, data }); } catch (e) { throw new Error("The factory would refuse this, so nothing was sent: " + errorText(e)); }
+    await sendTx($("status"), `Deploy on ${NAME}`, App.signer.sendTransaction({ to: f.factory, data }), { address: o.mined, order: Number($("order").value) });
+    if ((await reader.getCode(o.mined)) === "0x") throw new Error("The transaction went through, but nothing is at the address. This factory may deploy differently.");
+    const kept = savedCode(o.hash); saveCode(o.hash, code, kept?.label || "Outside-factory contract", kept?.source);
+    try { rememberLaunch(o.mined, code, kept?.label || "Outside-factory contract", false, kept?.source); } catch {}
+  };
+  step(`Deploy it on ${NAME}`, () => send(saved ? saved.code : ta.value));
+  if (!saved) { const b = el("button", "secondary", "Use my backup file"); b.addEventListener("click", async () => { try { const f2 = await pickOrderFile(); if (f2) { await send(f2.code); await draw(); } } catch (e) { setStatus($("status"), "error", errorText(e)); } }); box.append(b); }
 }
 
 /** Shows the next thing to do, after looking at what is already there */
@@ -252,13 +290,14 @@ async function draw() {
   const say = (cls, ...text) => { const d = el("div", "status show " + cls); d.style.margin = "0 0 10px"; d.append(...text); box.append(d); };
   const step = (text, fn) => { const b = el("button", "primary", text); b.addEventListener("click", async () => { b.disabled = true; try { if (await fn() === false) b.disabled = false; else await draw(); } catch (e) { setStatus($("status"), "error", errorText(e)); b.disabled = false; } }); box.append(b); };
   try {
+    if (o.outside) return await drawOutside(o, box, say, step);
     if (o.recipe) { // a vanity wallet: its factory (and what it builds on) must be here; then it lands at the same address
       if (o.recipe.other) return say("info", "This order is for another factory's address: deploy it with that factory here, using N: ", o.salt);
       const w = o.recipe, [hasAll, live] = await Promise.all([Promise.all(w.needs.map(async (a) => (await reader.getCode(a)) !== "0x")).then((x) => x.every(Boolean)), reader.getCode(o.mined).then((c) => c !== "0x")]);
       const bar = el("div", "progress"); let next = true;
       for (const [name, done] of [[`${w.name}'s factory`, hasAll], [`Your ${w.name}`, live]]) { bar.append(el("span", done ? "done" : next ? "now" : "", name)); if (!done) next = false; }
       box.append(bar);
-      if (live) { say("success", `Your ${w.name} is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); return; }
+      if (live) { say("success", `Your ${w.name} is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); addSafeLinks(box, o.mined); return; }
       if (!hasAll) return say("warn", `${w.name}'s factory is not on ${NAME}, so it cannot be created at this address here.`);
       if (w.deployer && (!App.user || !same(w.deployer, App.user))) return say("info", `Only ${w.deployer} can deploy at this CreateX address. Connect that wallet on ${NAME}.`);
       if (!App.user || !State.onNetwork) return say("info", `Connect any wallet to deploy your ${w.name} on ${NAME}. Its owners are fixed in its address, whoever sends this.`);
@@ -282,7 +321,7 @@ async function draw() {
     box.append(bar);
     const code = live ? "0x01" : "0x";
     if (live && o.self && isBurned(await reader.getCode(o.mined))) return say("success", `Burned on ${NAME}: nothing can ever go at ${o.mined} here.`);
-    if (code !== "0x") { say("success", `Your contract is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); const kept = !o.any && savedCode(o.hash); if (kept && !launchRecord(o.mined)) rememberLaunch(o.mined, kept.code, kept.label, false); const v = verifyBox(o.mined); v.open = true; box.append(v); v.dispatchEvent(new Event("toggle")); return; }
+    if (code !== "0x") { say("success", `Your contract is live on ${NAME}: `, link("/address/" + o.mined, o.mined)); addSafeLinks(box, o.mined); const kept = !o.any && savedCode(o.hash); if (kept && !launchRecord(o.mined)) rememberLaunch(o.mined, kept.code, kept.label, false); const v = verifyBox(o.mined); v.open = true; box.append(v); v.dispatchEvent(new Event("toggle")); return; }
     if (!App.user || !State.onNetwork) return say("info", `Connect your wallet to launch on ${NAME}.`);
     if (!same(App.user, o.customer)) return say("warn", o.self ? `Only ${o.customer}, the wallet that mined it, can launch here: connect that wallet.` : `Only ${o.customer}, the wallet that placed the order, can launch here. If that is a smart wallet, it has to exist at the same address on ${NAME}.`);
     const part = await missingPart(false);
